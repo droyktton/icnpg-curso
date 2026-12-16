@@ -325,7 +325,7 @@ nvcc -O3 -arch=native reduccion.cu -o reduccion
 
 ## Herramientas de medición
 
-`nvprof` y `nvvp` **no funcionan** en GPUs desde Volta (2017). Hoy:
+`nvprof` y `nvvp` están discontinuados y **no funcionan** en GPUs Ampere o más nuevas (RTX 30xx en adelante). Hoy:
 
 ``` bash
 # Línea de tiempo: copias, kernels, API de CUDA
