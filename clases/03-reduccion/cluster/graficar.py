@@ -1,0 +1,61 @@
+"""Grafica los barridos de la clase 3: ancho de banda efectivo vs N, una curva por versión.
+
+    python graficar.py resultados/*.csv            # muestra y guarda barrido.png
+
+Cada CSV es una corrida de barrido.sh (una GPU). Si hay varias GPUs, un panel por GPU.
+"""
+import sys
+import glob
+import pandas as pd
+import matplotlib.pyplot as plt
+
+# Pico teórico de la memoria (GB/s), de las hojas de datos. Agregar las que falten.
+PICO = {
+    "Tesla T4": 320,
+    "NVIDIA GeForce RTX 2070": 448,
+    "NVIDIA GeForce RTX 2080 Ti": 616,
+    "NVIDIA GeForce RTX 3080": 760,
+    "NVIDIA GeForce RTX 3080 Ti": 912,
+    "NVIDIA GeForce GTX 1080 Ti": 484,
+    "NVIDIA GeForce GTX TITAN X": 336,
+    "NVIDIA L4": 300,
+    "NVIDIA A100-SXM4-40GB": 1555,
+}
+
+archivos = sys.argv[1:] or glob.glob("resultados/*.csv")
+if not archivos:
+    sys.exit("No hay CSV: correr primero barrido.sh")
+df = pd.concat([pd.read_csv(a) for a in archivos], ignore_index=True)
+df["N"] = 2.0 ** df["log2n"]
+
+gpus = sorted(df["gpu"].unique())
+fig, axes = plt.subplots(1, len(gpus), figsize=(6.5 * len(gpus), 4.8), sharey=True, squeeze=False)
+for ax, gpu in zip(axes[0], gpus):
+    d = df[df["gpu"] == gpu]
+    for version, g in d.groupby("version", sort=False):
+        g = g.groupby("log2n").mean(numeric_only=True).reset_index()   # promedia corridas repetidas
+        estilo = dict(color="k", ls="--") if version.startswith("ref") else {}
+        ax.errorbar(2.0 ** g["log2n"], g["gbs"], yerr=g["gbs"] * g["ms_sd"] / g["ms"],
+                    marker="o", ms=3, capsize=2, label=version, **estilo)
+    if gpu in PICO:
+        ax.axhline(PICO[gpu], color="gray", lw=1)
+        ax.text(2.0 ** d["log2n"].min(), PICO[gpu] * 1.04, f"pico teórico {PICO[gpu]} GB/s",
+                color="gray", fontsize=8)
+    ax.set_ylim(0, 1.15 * max(PICO.get(gpu, 0), d["gbs"].max()))
+    ax.set_xscale("log", base=2)
+    ax.set_xlabel("N (floats)")
+    ax.set_title(gpu)
+    ax.grid(alpha=0.3)
+axes[0][0].set_ylabel("ancho de banda efectivo (GB/s)")
+axes[0][-1].legend(fontsize=8)
+fig.tight_layout()
+fig.savefig("barrido.png", dpi=150)
+
+# Tabla para el informe: el N más grande medido en cada GPU.
+kmax = df.groupby("gpu")["log2n"].transform("max")
+tabla = df[df["log2n"] == kmax].pivot_table(index="version", columns="gpu", values="gbs", sort=False)
+print(f"\nGB/s en el N más grande medido:\n{tabla.round(1).to_string()}")
+for gpu in gpus:
+    if gpu in PICO:
+        print(f"\n% del pico teórico en {gpu}:\n{(100 * tabla[gpu] / PICO[gpu]).round(0).to_string()}")
+plt.show()

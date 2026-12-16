@@ -1,0 +1,153 @@
+---
+title: "Usar el cluster de GPUs"
+subtitle: "De Colab a una medición en serio"
+---
+
+Cada clase tiene dos etapas:
+
+1. **Explorar en Colab**: el notebook de la clase corre en una T4 sin instalar nada.
+2. **Medir en el cluster**: el mismo código, con un barrido de tamaños, repeticiones y varias GPUs. Los scripts están en la carpeta `cluster/` de cada clase.
+
+Colab alcanza para entender. Para concluir hace falta el cluster: la GPU es tuya mientras dura el job, hay varias generaciones para comparar y los jobs pueden durar horas.
+
+## Acceso
+
+Se entra por `ssh` al *frontend*, desde la red del CAB o por VPN. Los datos de la cuenta y la dirección del frontend los da la cátedra.
+
+``` bash
+ssh-keygen -t ed25519                  # una sola vez, en tu máquina
+ssh-copy-id USUARIO@FRONTEND           # o mandar ~/.ssh/id_ed25519.pub a los administradores
+```
+
+Con un alias en `~/.ssh/config` alcanza con `ssh cluster`:
+
+``` text
+Host cluster
+    HostName FRONTEND
+    User USUARIO
+```
+
+Para editar cómodo, **VS Code → Remote-SSH → cluster** abre una carpeta del cluster como si fuera local. Para traer resultados: `scp cluster:icnpg-curso/clases/03-reduccion/cluster/resultados/*.csv .`
+
+::: {.callout-warning}
+En el frontend se edita, se compila y se encolan trabajos. **No se corre nada pesado ahí**: todo lo que use la GPU va por el sistema de colas.
+:::
+
+## Primer uso
+
+``` bash
+git clone https://github.com/droyktton/icnpg-curso.git
+module avail cuda          # qué versiones de CUDA hay
+module load cuda           # o una versión concreta: module load cuda/12.x
+nvcc --version
+```
+
+Para Python (CuPy, Numba) conviene un entorno propio:
+
+``` bash
+module load miniconda
+conda create -n icnpg python=3.12 numpy matplotlib pandas
+source activate icnpg
+pip install cupy-cuda12x   # la variante que corresponda a la versión de CUDA
+```
+
+## GPUs disponibles
+
+| GPU | Arquitectura | `sm_` | Pico de memoria | Nota |
+|---|---|---|---|---|
+| RTX 3080 Ti | Ampere | 86 | 912 GB/s | |
+| RTX 3080 | Ampere | 86 | 760 GB/s | |
+| RTX 2080 Ti | Turing | 75 | 616 GB/s | misma arquitectura que la T4 de Colab |
+| RTX 2070 | Turing | 75 | 448 GB/s | |
+| GTX 1080 Ti | Pascal | 61 | 484 GB/s | sin soporte en CUDA 13 |
+| GTX TITAN X | Maxwell | 52 | 336 GB/s | sin soporte en CUDA 13 |
+| Tesla K20Xm | Kepler | 35 | 250 GB/s | sin soporte desde CUDA 12 |
+| *Tesla T4 (Colab)* | *Turing* | *75* | *320 GB/s* | |
+
+Las GeForce hacen doble precisión a 1/32 de la velocidad de simple; la K20Xm, a 1/3. Si el problema necesita `double`, esa diferencia importa más que la generación de la GPU.
+
+Para ver nodos y cargas: `qhost` (SGE) o `sinfo -N -o "%N %G"` (SLURM).
+
+## Trabajos en cola
+
+El sistema de colas es SGE o SLURM, según la configuración vigente (`which qsub sbatch` lo dice). Los comandos equivalentes:
+
+| Para… | SGE | SLURM |
+|---|---|---|
+| encolar | `qsub job.sh` | `sbatch job.sh` |
+| ver mis trabajos | `qstat` | `squeue -u $USER` |
+| cancelar | `qdel ID` | `scancel ID` |
+| ver uno terminado | `qacct -j ID` | `sacct -j ID` |
+| ver colas | `qstat -g c` | `sinfo` |
+| sesión interactiva con GPU | `qlogin -q gpushort -l gpu=1` (si está habilitado) | `srun --gres=gpu:1 --pty bash` |
+| elegir nodo | `-l h=compute-6-9` | `--nodelist=compute-6-9` |
+| array de trabajos | `-t 1-10` → `$SGE_TASK_ID` | `--array=1-10` → `$SLURM_ARRAY_TASK_ID` |
+
+Colas de GPU (verificar con `qstat -g c`, pueden cambiar): `gpu` (hasta 24 h) y `gpushort` (hasta 20 min, buena para probar en clase).
+
+### Job de GPU, SGE
+
+``` bash
+#!/bin/bash
+#$ -cwd
+#$ -j y
+#$ -S /bin/bash
+#$ -N mi_job
+#$ -q gpu
+#$ -l gpu=1
+#$ -l memoria_a_usar=4G
+
+module load cuda
+export CUDA_DEVICE_ORDER=PCI_BUS_ID      # misma numeración que nvidia-smi
+export CUDA_VISIBLE_DEVICES=$SGE_GPU     # el programa ve solo su GPU, como dispositivo 0
+./mi_programa
+```
+
+### Job de GPU, SLURM
+
+``` bash
+#!/bin/bash
+#SBATCH --job-name=mi_job
+#SBATCH --partition=gpu
+#SBATCH --gres=gpu:1
+#SBATCH --mem=4G
+#SBATCH --time=01:00:00
+
+module load cuda
+./mi_programa                            # SLURM ya fija CUDA_VISIBLE_DEVICES
+```
+
+En ambos casos el programa usa el dispositivo 0: **no hace falta `cudaSetDevice`** con un número fijo.
+
+### Muchas corridas: arrays de trabajos
+
+Un barrido de parámetros (temperaturas, tamaños, semillas) es un array: cada tarea toma una GPU libre y corre de forma independiente. Es la forma más simple y eficiente de usar varias GPUs sin MPI.
+
+``` bash
+#$ -t 1-16                                   # SGE
+T=$(sed -n "${SGE_TASK_ID}p" temperaturas.txt)
+./ising $T > ising_T${T}.dat
+```
+
+## Medir en serio
+
+Lo que separa una medición de un número suelto:
+
+- **Calentar**: el primer lanzamiento incluye inicialización y compilación JIT. No se mide.
+- **Repetir** y reportar media y desvío (o el mejor de varios lotes).
+- **Barrer el tamaño**: con $N$ chico domina la latencia; con $N$ grande, el ancho de banda o el cómputo.
+- **Comparar con un techo**: el pico teórico y una referencia práctica (`cudaMemcpy`, cuBLAS, cuFFT…).
+- **Anotar el entorno**: GPU, driver, versión de CUDA, nodo, flags de compilación. Los `barrido.sh` de cada clase lo guardan solos.
+- **GPU propia**: si `nvidia-smi` muestra otro proceso en tu GPU, la medición no vale.
+
+Después de cada clase se entrega un **informe de performance** de los códigos vistos, con la [plantilla](https://github.com/droyktton/icnpg-curso/blob/main/plantillas/informe_performance.md).
+
+## Profiling
+
+``` bash
+nsys profile --stats=true ./mi_programa                  # línea de tiempo y resumen
+ncu --section SpeedOfLight -k mi_kernel ./mi_programa    # un kernel en detalle
+compute-sanitizer ./mi_programa                          # accesos inválidos y carreras
+```
+
+`nvprof` y `nvvp` no funcionan en las RTX 30xx. Si `ncu` dice que no tiene permiso para leer los contadores, hay que pedirlo a los administradores.

@@ -12,6 +12,11 @@ a.out
 *.ncu-rep
 *.sqlite
 
+# Resultados de los barridos (cada uno guarda los suyos)
+**/cluster/resultados/
+**/cluster/barrido.png
+clases/03-reduccion/reduccion
+
 # Editores y sistema
 *~
 .~lock.*

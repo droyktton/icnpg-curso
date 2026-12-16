@@ -9,16 +9,18 @@ de física e ingeniería. Cada clase tiene sus slides y su código en la carpeta
 
 ## Clases
 
-| Clase | Tema | Slides | Código | Colab |
-|---|---|---|---|---|
-| 3 | Reducción en paralelo | [slides](clases/03-reduccion/index.html) | [`reduccion.cu`](https://github.com/droyktton/icnpg-curso/blob/main/clases/03-reduccion/reduccion.cu) | [notebook](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/03-reduccion/reduccion.ipynb) |
+| Clase | Tema | Slides | Código | Colab | Cluster |
+|---|---|---|---|---|---|
+| 3 | Reducción en paralelo | [slides](clases/03-reduccion/index.html) | [`reduccion.cu`](https://github.com/droyktton/icnpg-curso/blob/main/clases/03-reduccion/reduccion.cu) | [notebook](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/03-reduccion/reduccion.ipynb) | [barrido](https://github.com/droyktton/icnpg-curso/tree/main/clases/03-reduccion/cluster) |
 
 *El resto de las clases se está migrando desde el material anterior.*
 
 ## Dónde correr
 
-- **Cluster de GPUs**: RTX 20xx y 30xx (`sm_75`, `sm_86`).
-- **Google Colab**: GPU T4 (`sm_75`). Cada clase tiene un notebook: se abre desde el link de la tabla y se elige *Entorno de ejecución → T4 GPU*.
+Cada ejemplo se trabaja en dos etapas:
+
+1. **Google Colab**, para explorar: GPU T4 (`sm_75`). Se abre el notebook desde la tabla y se elige *Entorno de ejecución → T4 GPU*.
+2. **Cluster de GPUs**, para medir en serio: el mismo código con barrido de tamaños, repeticiones y comparación entre GPUs (RTX 20xx y 30xx, entre otras). Ver la [guía del cluster](cluster.qmd).
 
 ## Bibliografía
 

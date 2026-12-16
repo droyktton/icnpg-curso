@@ -14,6 +14,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <random>
+#include <string>
+#include <algorithm>
 #include <vector>
 
 #include <cuda_runtime.h>
@@ -123,39 +125,68 @@ __global__ void reduce5_cg(const float* x, float* out, int n) {
     if (warp.thread_rank() == 0) atomicAdd(out, acc);
 }
 
-// Mide una versión: un lanzamiento de calentamiento y luego el promedio de reps.
+// Modo de salida: texto para leer (por defecto) o CSV para el barrido en el cluster.
+static bool g_csv = false;
+static cudaDeviceProp g_prop;
+static int g_log2n = 0;
+
+// Mide una versión: un lanzamiento de calentamiento y luego `lotes` lotes de `reps`
+// lanzamientos. Reporta el tiempo medio por lanzamiento, su desviación entre lotes y el
+// mejor lote. `bytes` es lo que hay que mover de/hacia memoria global.
 template <typename F>
 void medir(const char* nombre, F lanzar, const float* d_out, double exacto, double bytes,
-           int reps = 20) {
+           int reps = 20, int lotes = 5) {
     cudaEvent_t t0, t1;
     CUDA_CHECK(cudaEventCreate(&t0));
     CUDA_CHECK(cudaEventCreate(&t1));
     lanzar();
     CUDA_CHECK(cudaGetLastError());
     CUDA_CHECK(cudaDeviceSynchronize());
-    CUDA_CHECK(cudaEventRecord(t0));
-    for (int r = 0; r < reps; r++) lanzar();
-    CUDA_CHECK(cudaEventRecord(t1));
-    CUDA_CHECK(cudaEventSynchronize(t1));
-    float ms = 0.0f;
-    CUDA_CHECK(cudaEventElapsedTime(&ms, t0, t1));
-    ms /= reps;
-    float res = 0.0f;
-    CUDA_CHECK(cudaMemcpy(&res, d_out, sizeof(float), cudaMemcpyDeviceToHost));
-    printf("%-22s %9.3f ms %9.1f GB/s   error rel. %.1e\n", nombre, ms, bytes / ms / 1e6,
-           std::fabs(res - exacto) / exacto);
+    double suma = 0.0, suma2 = 0.0, mejor = 1e30;
+    for (int l = 0; l < lotes; l++) {
+        CUDA_CHECK(cudaEventRecord(t0));
+        for (int r = 0; r < reps; r++) lanzar();
+        CUDA_CHECK(cudaEventRecord(t1));
+        CUDA_CHECK(cudaEventSynchronize(t1));
+        float ms = 0.0f;
+        CUDA_CHECK(cudaEventElapsedTime(&ms, t0, t1));
+        double t = double(ms) / reps;
+        suma += t;
+        suma2 += t * t;
+        mejor = std::min(mejor, t);
+    }
+    double ms = suma / lotes;
+    double sd = std::sqrt(std::max(0.0, suma2 / lotes - ms * ms));
+    double err = 0.0;
+    if (d_out) {
+        float res = 0.0f;
+        CUDA_CHECK(cudaMemcpy(&res, d_out, sizeof(float), cudaMemcpyDeviceToHost));
+        err = std::fabs(res - exacto) / exacto;
+    }
+    if (g_csv)
+        printf("%s,%d.%d,%d,%s,%.6f,%.6f,%.6f,%.2f,%.3e\n", g_prop.name, g_prop.major,
+               g_prop.minor, g_log2n, nombre, ms, sd, mejor, bytes / ms / 1e6, err);
+    else if (d_out)
+        printf("%-22s %9.3f ms %9.1f GB/s   error rel. %.1e\n", nombre, ms, bytes / ms / 1e6,
+               err);
+    else
+        printf("%-22s %9.3f ms %9.1f GB/s\n", nombre, ms, bytes / ms / 1e6);
     CUDA_CHECK(cudaEventDestroy(t0));
     CUDA_CHECK(cudaEventDestroy(t1));
 }
 
 int main(int argc, char** argv) {
+    // Uso: ./reduccion [log2N] [--csv]
     int log2n = (argc > 1) ? atoi(argv[1]) : 26;
+    g_csv = (argc > 2) && std::string(argv[2]) == "--csv";
+    g_log2n = log2n;
     int n = 1 << log2n;
     double bytes = double(n) * sizeof(float);
 
-    cudaDeviceProp prop;
-    CUDA_CHECK(cudaGetDeviceProperties(&prop, 0));
-    printf("GPU: %s  (%d SMs)   N = 2^%d = %d floats (%.0f MB)\n\n", prop.name,
+    // Dispositivo 0 de los visibles: el sistema de colas elige cuál con CUDA_VISIBLE_DEVICES.
+    CUDA_CHECK(cudaGetDeviceProperties(&g_prop, 0));
+    const cudaDeviceProp& prop = g_prop;
+    if (!g_csv) printf("GPU: %s  (%d SMs)   N = 2^%d = %d floats (%.0f MB)\n\n", prop.name,
            prop.multiProcessorCount, log2n, n, bytes / 1e6);
 
     // Datos en [0,1) con semilla fija. Suma de referencia en double.
@@ -169,7 +200,7 @@ int main(int argc, char** argv) {
     // Suma secuencial en float, para comparar la precisión.
     float cpu = 0.0f;
     for (float v : h_x) cpu += v;
-    printf("%-22s %24s   error rel. %.1e\n\n", "CPU secuencial (float)", "",
+    if (!g_csv) printf("%-22s %24s   error rel. %.1e\n\n", "CPU secuencial (float)", "",
            std::fabs(cpu - exacto) / exacto);
 
     float *d_x, *d_out;
@@ -226,7 +257,16 @@ int main(int argc, char** argv) {
         cudaMemcpy(d_out, &s, sizeof(float), cudaMemcpyHostToDevice);
     }, d_out, exacto, bytes);
 
-    printf("\nAncho de banda pico teórico de la memoria: consultar la hoja de datos de la GPU.\n");
+    // Referencia práctica: una copia device->device lee N y escribe N floats (2x bytes).
+    float* d_y;
+    CUDA_CHECK(cudaMalloc(&d_y, bytes));
+    medir("ref memcpy D2D", [&] {
+        cudaMemcpyAsync(d_y, d_x, bytes, cudaMemcpyDeviceToDevice);
+    }, nullptr, 0.0, 2 * bytes);
+    CUDA_CHECK(cudaFree(d_y));
+
+    if (!g_csv)
+        printf("\nAncho de banda pico teórico de la memoria: consultar la hoja de datos de la GPU.\n");
 
     CUDA_CHECK(cudaFree(d_tmp));
     CUDA_CHECK(cudaFree(d_x));
