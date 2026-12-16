@@ -9,6 +9,7 @@ Slides y códigos del curso. Las slides se escriben en [Quarto](https://quarto.o
 ```
 clases/NN-tema/index.qmd   slides de la clase (reveal.js)
 clases/NN-tema/*.cu, *.py  códigos de la clase
+clases/NN-tema/*.ipynb     notebook para Google Colab
 estilo/icnpg.scss          estilo común de las slides
 index.qmd                  página principal con el temario
 ```

@@ -112,6 +112,8 @@ for (int i = 0; i < N; i++)
 
 Todo el código: [`reduccion.cu`](reduccion.cu). Un solo programa mide las siete.
 
+Para experimentar sin cluster: [**notebook en Colab**](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/03-reduccion/reduccion.ipynb).
+
 # Primeros intentos {background-color="#0f3d26"}
 
 ## v0: que cada hilo sume directo
@@ -310,6 +312,8 @@ y compararlo con el **pico teórico** de la GPU (hoja de datos):
 nvcc -O3 -arch=native reduccion.cu -o reduccion
 ./reduccion
 ```
+
+En Colab: [abrir el notebook](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/03-reduccion/reduccion.ipynb).
 
 | Versión | Tiempo (ms) | $B_\text{ef}$ (GB/s) | % del pico |
 |---|---|---|---|
