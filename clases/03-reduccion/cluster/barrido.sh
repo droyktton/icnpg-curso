@@ -1,17 +1,23 @@
 #!/bin/bash
-# Barrido de tamaños para la clase 3 (reducción). Corre igual en Colab y en el cluster.
+# Barrido de tamaños. Corre igual en Colab y en el cluster.
 #
-#   ./barrido.sh [log2N_min] [log2N_max]          (por defecto 10 a 28)
+#   ./barrido.sh [log2N_min] [log2N_max]
 #
-# Compila reduccion.cu para la GPU que tiene asignada, la corre para N = 2^k y deja un
-# CSV con una fila por (tamaño, versión) más un archivo .txt con el entorno de la medición.
+# Compila el programa de la clase para la GPU que tiene asignada, lo corre para N = 2^k y
+# deja un CSV con una fila por (tamaño, versión) más un .txt con el entorno de la medición.
+# Este archivo es igual en todas las clases salvo por estas líneas:
+PROG=reduccion                  # programa: $PROG.cu
+LIBS=""                         # bibliotecas a enlazar
+CABECERA="gpu,cc,log2n,version,ms,ms_sd,ms_min,gbs,err_rel"
+KMIN_DEF=10; KMAX_DEF=28
+# ---------------------------------------------------------------------------------------
 set -euo pipefail
 
-KMIN=${1:-10}
-KMAX=${2:-28}
+KMIN=${1:-$KMIN_DEF}
+KMAX=${2:-$KMAX_DEF}
 DIR=$(cd "$(dirname "$0")" && pwd)
-SRC="$DIR/../reduccion.cu"
-[ -f "$SRC" ] || SRC="$DIR/reduccion.cu"        # en Colab todo queda en la misma carpeta
+SRC="$DIR/../$PROG.cu"
+[ -f "$SRC" ] || SRC="$DIR/$PROG.cu"            # en Colab todo queda en la misma carpeta
 
 export CUDA_DEVICE_ORDER=${CUDA_DEVICE_ORDER:-PCI_BUS_ID}   # misma numeración que nvidia-smi
 # GPU asignada: el sistema de colas la expone como dispositivo 0 con CUDA_VISIBLE_DEVICES.
@@ -25,19 +31,19 @@ mkdir -p "$OUT"
 
 # Arquitectura: -arch=native si el nvcc lo soporta (CUDA >= 11.6); si no, la capacidad de
 # cómputo que informa nvidia-smi; si tampoco, un binario para varias generaciones.
-BIN="$OUT/reduccion_${HOST}"
-if nvcc -O3 -arch=native "$SRC" -o "$BIN" 2>/dev/null; then
+BIN="$OUT/${PROG}_${HOST}"
+if nvcc -O3 -arch=native "$SRC" -o "$BIN" $LIBS 2>/dev/null; then
     ARCH=native
 else
     CC=$(nvidia-smi -i "$GPU_ID" --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | tr -d '.') || CC=""
     if [ -n "$CC" ]; then
         ARCH="sm_$CC"
-        nvcc -O3 -arch="$ARCH" "$SRC" -o "$BIN"
+        nvcc -O3 -arch="$ARCH" "$SRC" -o "$BIN" $LIBS
     else
         ARCH="fatbin 61/75/86"
         nvcc -O3 -gencode arch=compute_61,code=sm_61 -gencode arch=compute_75,code=sm_75 \
              -gencode arch=compute_86,code=sm_86 -gencode arch=compute_86,code=compute_86 \
-             "$SRC" -o "$BIN"
+             "$SRC" -o "$BIN" $LIBS
     fi
 fi
 
@@ -52,7 +58,7 @@ fi
 } > "$OUT/$TAG.txt"
 
 CSV="$OUT/$TAG.csv"
-echo "gpu,cc,log2n,version,ms,ms_sd,ms_min,gbs,err_rel" > "$CSV"
+echo "$CABECERA" > "$CSV"
 for k in $(seq "$KMIN" "$KMAX"); do
     echo "N = 2^$k" >&2
     "$BIN" "$k" --csv >> "$CSV"

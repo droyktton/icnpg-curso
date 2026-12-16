@@ -5,7 +5,7 @@
 //
 // Compilar:  nvcc -O3 -arch=native reduccion.cu -o reduccion
 //            (en Colab con T4: -arch=sm_75; en las RTX 30xx del cluster: -arch=sm_86)
-// Correr:    ./reduccion [log2N]        (por defecto N = 2^26)
+// Correr:    ./reduccion [log2N] [--csv]   (por defecto N = 2^26; --csv para barrido.sh)
 // Perfilar:  nsys profile --stats=true ./reduccion
 //            ncu --section SpeedOfLight ./reduccion
 //            compute-sanitizer --tool racecheck ./reduccion 20
