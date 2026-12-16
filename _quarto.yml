@@ -1,0 +1,25 @@
+project:
+  type: website
+  output-dir: _site
+  render:
+    - index.qmd
+    - clases/*/index.qmd
+
+website:
+  title: "ICNPG"
+  site-url: "https://droyktton.github.io/icnpg-curso/"
+  repo-url: "https://github.com/droyktton/icnpg-curso"
+  repo-actions: [source, issue]
+  navbar:
+    left:
+      - href: index.qmd
+        text: Temario
+    right:
+      - icon: github
+        href: "https://github.com/droyktton/icnpg-curso"
+
+format:
+  html:
+    theme: cosmo
+    lang: es
+    toc: true

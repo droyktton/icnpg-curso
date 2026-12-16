@@ -1,0 +1,29 @@
+---
+title: "Introducción al Cálculo Numérico en Procesadores Gráficos"
+subtitle: "ICNPG · 64 horas · teoría y práctica"
+---
+
+Curso de programación paralela en GPUs con el modelo de CUDA, orientado a estudiantes
+de física e ingeniería. Cada clase tiene sus slides y su código en la carpeta
+[`clases/`](https://github.com/droyktton/icnpg-curso/tree/main/clases).
+
+## Clases
+
+| Clase | Tema | Slides | Código |
+|---|---|---|---|
+| 3 | Reducción en paralelo | [slides](clases/03-reduccion/index.html) | [`reduccion.cu`](https://github.com/droyktton/icnpg-curso/blob/main/clases/03-reduccion/reduccion.cu) |
+
+*El resto de las clases se está migrando desde el material anterior.*
+
+## Dónde correr
+
+- **Cluster de GPUs**: RTX 20xx y 30xx (`sm_75`, `sm_86`).
+- **Google Colab**: GPU T4 (`sm_75`).
+
+## Bibliografía
+
+- W. Hwu, D. Kirk, I. El Hajj, *Programming Massively Parallel Processors*, 4ª ed. (2022).
+- R. Ansorge, *Programming in Parallel with CUDA* (Cambridge University Press, 2022).
+- [CUDA C++ Programming Guide](https://docs.nvidia.com/cuda/cuda-c-programming-guide/) y
+  [Best Practices Guide](https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/).
+- [Documentación de CCCL](https://nvidia.github.io/cccl/) (Thrust, CUB, libcu++).

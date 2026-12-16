@@ -1,0 +1,386 @@
+---
+title: "Reducción en paralelo"
+subtitle: "Del torneo de tenis a CUB"
+author: "ICNPG 2027 · Clase 3"
+lang: es
+format:
+  revealjs:
+    theme: [default, ../../estilo/icnpg.scss]
+    slide-number: true
+    hash-type: number
+    code-copy: true
+    code-line-numbers: false
+    highlight-style: github
+    footer: "ICNPG 2027 · Introducción al Cálculo Numérico en Procesadores Gráficos"
+    transition: none
+    width: 1280
+    height: 720
+---
+
+## ¿Para qué sirve sumar?
+
+$$S = \sum_{i=0}^{N-1} x_i$$
+
+Aparece en casi todo programa de física:
+
+- **Magnetización** del modelo de Ising: $m = \frac{1}{N}\sum_i s_i$
+- **Energía total** de un gas de partículas
+- **Norma del residuo** para cortar Jacobi o gradiente conjugado
+- **Promedios** en Monte Carlo
+- El **máximo** de la velocidad para elegir $\Delta t$ (condición CFL)
+
+. . .
+
+Cambiando `+` por cualquier operación **asociativa** (máx, mín, producto, ...) el algoritmo es el mismo.
+
+## En serie es trivial
+
+``` cpp
+float suma = 0.0f;
+for (int i = 0; i < N; i++)
+    suma += x[i];
+```
+
+- $N-1$ sumas, $N-1$ pasos: **cada suma depende de la anterior**.
+- ¿Cómo repartimos esto entre miles de hilos?
+
+## Se organiza un torneo
+
+::: columns
+::: {.column width="55%"}
+```{=html}
+<svg viewBox="0 0 520 300" style="width:100%" role="img" aria-label="Árbol de reducción de 8 elementos en 3 rondas">
+  <style>
+    .n{fill:#fff;stroke:#1b5e3c;stroke-width:2}
+    .t{font:600 18px 'Source Sans 3',sans-serif;fill:#14261c;text-anchor:middle;dominant-baseline:middle}
+    .e{stroke:#1b5e3c;stroke-width:2}
+    .r{font:15px 'Source Sans 3',sans-serif;fill:#566;}
+  </style>
+  <g class="e">
+    <line x1="40" y1="250" x2="70" y2="180"/><line x1="100" y1="250" x2="70" y2="180"/>
+    <line x1="160" y1="250" x2="190" y2="180"/><line x1="220" y1="250" x2="190" y2="180"/>
+    <line x1="280" y1="250" x2="310" y2="180"/><line x1="340" y1="250" x2="310" y2="180"/>
+    <line x1="400" y1="250" x2="430" y2="180"/><line x1="460" y1="250" x2="430" y2="180"/>
+    <line x1="70" y1="180" x2="130" y2="110"/><line x1="190" y1="180" x2="130" y2="110"/>
+    <line x1="310" y1="180" x2="370" y2="110"/><line x1="430" y1="180" x2="370" y2="110"/>
+    <line x1="130" y1="110" x2="250" y2="40"/><line x1="370" y1="110" x2="250" y2="40"/>
+  </g>
+  <g>
+    <circle class="n" cx="40" cy="250" r="20"/><text class="t" x="40" y="250">3</text>
+    <circle class="n" cx="100" cy="250" r="20"/><text class="t" x="100" y="250">1</text>
+    <circle class="n" cx="160" cy="250" r="20"/><text class="t" x="160" y="250">7</text>
+    <circle class="n" cx="220" cy="250" r="20"/><text class="t" x="220" y="250">0</text>
+    <circle class="n" cx="280" cy="250" r="20"/><text class="t" x="280" y="250">4</text>
+    <circle class="n" cx="340" cy="250" r="20"/><text class="t" x="340" y="250">1</text>
+    <circle class="n" cx="400" cy="250" r="20"/><text class="t" x="400" y="250">6</text>
+    <circle class="n" cx="460" cy="250" r="20"/><text class="t" x="460" y="250">3</text>
+    <circle class="n" cx="70" cy="180" r="20"/><text class="t" x="70" y="180">4</text>
+    <circle class="n" cx="190" cy="180" r="20"/><text class="t" x="190" y="180">7</text>
+    <circle class="n" cx="310" cy="180" r="20"/><text class="t" x="310" y="180">5</text>
+    <circle class="n" cx="430" cy="180" r="20"/><text class="t" x="430" y="180">9</text>
+    <circle class="n" cx="130" cy="110" r="22"/><text class="t" x="130" y="110">11</text>
+    <circle class="n" cx="370" cy="110" r="22"/><text class="t" x="370" y="110">14</text>
+    <circle class="n" cx="250" cy="40" r="24" style="fill:#1b5e3c"/><text class="t" x="250" y="40" style="fill:#fff">25</text>
+  </g>
+  <text class="r" x="505" y="185" text-anchor="end">ronda 1</text>
+  <text class="r" x="505" y="115" text-anchor="end">ronda 2</text>
+  <text class="r" x="505" y="45" text-anchor="end">ronda 3</text>
+</svg>
+```
+:::
+::: {.column width="45%"}
+- Un Grand Slam: 128 jugadores, **7 rondas**.
+- Un "Grand-Grand Slam" de $2^{20}$ jugadores: **solo 20 rondas**.
+
+**Trabajo** total: $N-1$ sumas, igual que en serie.
+
+**Pasos**: $\log_2 N$.
+:::
+:::
+
+## El plan de hoy: siete versiones
+
+| Versión | Idea | Qué aprendemos |
+|---|---|---|
+| v0 | `atomicAdd` por elemento | contención |
+| v1 | árbol en shared, intercalado | `__syncthreads`, divergencia |
+| v2 | árbol en shared, secuencial | hilos activos contiguos |
+| v3 | grid-stride loop | más trabajo por hilo |
+| v4 | warp shuffle | comunicación por registros |
+| v5 | cooperative groups | lo mismo, más legible |
+| v6 | CUB / Thrust / CuPy | delegar en una biblioteca |
+
+Todo el código: [`reduccion.cu`](reduccion.cu). Un solo programa mide las siete.
+
+# Primeros intentos {background-color="#0f3d26"}
+
+## v0: que cada hilo sume directo
+
+``` {.cpp code-line-numbers="3"}
+__global__ void reduce0_atomic(const float* x, float* out, int n) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) atomicAdd(out, x[i]);
+}
+```
+
+- **Correcto**: `atomicAdd` hace leer-sumar-escribir sin carreras.
+- **Lento**: $N$ hilos esperan en fila para tocar **la misma dirección**.
+- Es una "reducción en serie" disfrazada de paralela.
+
+. . .
+
+::: {.callout-tip}
+## Pregunta
+¿Qué pasa si sacamos el `atomicAdd` y escribimos `*out += x[i]`?
+:::
+
+## v1: árbol en memoria compartida
+
+``` {.cpp code-line-numbers="|4-5|6-9|10"}
+__global__ void reduce1_interleaved(const float* x, float* out, int n) {
+    extern __shared__ float s[];
+    int tid = threadIdx.x, i = blockIdx.x * blockDim.x + tid;
+    s[tid] = (i < n) ? x[i] : 0.0f;          // cada hilo carga un dato
+    __syncthreads();
+    for (int stride = 1; stride < blockDim.x; stride *= 2) {
+        if (tid % (2 * stride) == 0) s[tid] += s[tid + stride];
+        __syncthreads();                     // fin de la ronda
+    }
+    if (tid == 0) atomicAdd(out, s[0]);      // un atomic por bloque
+}
+```
+
+Cada bloque hace su torneo en shared; los campeones de cada bloque se suman con un `atomicAdd`.
+
+## El problema de v1: los warps quedan a medias
+
+::: columns
+::: {.column width="50%"}
+Ronda con `stride = 1`: trabajan los hilos pares.
+
+Ronda con `stride = 2`: uno de cada cuatro.
+
+...
+
+Los 32 hilos de un warp ejecutan **la misma instrucción**. Si solo 1 de cada 4 trabaja, el warp entero ocupa el SM igual.
+:::
+::: {.column width="50%"}
+**Divergencia**: el `if` separa hilos del mismo warp.
+
+El costo no es el `if`: es que **casi todos los warps siguen vivos** en todas las rondas.
+:::
+:::
+
+## v2: que los hilos activos sean contiguos
+
+``` {.cpp code-line-numbers="1-2"}
+for (int stride = blockDim.x / 2; stride > 0; stride >>= 1) {
+    if (tid < stride) s[tid] += s[tid + stride];
+    __syncthreads();
+}
+```
+
+- Primera ronda: trabajan los hilos $0 \dots 127$, que son **4 warps completos**.
+- Los otros 4 warps no hacen nada y el SM los saca de juego.
+- Requiere `blockDim.x` potencia de 2.
+
+# Más trabajo por hilo {background-color="#0f3d26"}
+
+## v3: grid-stride loop
+
+``` {.cpp code-line-numbers="1-3"}
+float acc = 0.0f;
+for (int i = blockIdx.x * blockDim.x + tid; i < n; i += blockDim.x * gridDim.x)
+    acc += x[i];                // suma en un registro, sin sincronizar
+s[tid] = acc;
+__syncthreads();
+// ... mismo árbol que v2 ...
+```
+
+- Lanzamos **pocos bloques** (unos 8 por SM) en vez de $N/256$.
+- Cada hilo suma muchos elementos en un registro antes del torneo.
+- Las lecturas siguen siendo **coalescentes**: hilos vecinos leen direcciones vecinas.
+- El mismo kernel sirve para cualquier $N$.
+
+## v4: warp shuffle
+
+Dentro de un warp, los hilos pueden **leer registros de otros hilos** sin pasar por shared ni sincronizar.
+
+``` cpp
+__device__ float warp_sum(float v) {
+    for (int off = 16; off > 0; off >>= 1)
+        v += __shfl_down_sync(0xffffffff, v, off);
+    return v;   // el lane 0 tiene la suma del warp
+}
+```
+
+Esquema del kernel:
+
+1. Cada hilo acumula con grid-stride (como v3).
+2. Cada warp reduce con `warp_sum` → 8 resultados por bloque.
+3. El warp 0 reduce esos 8 resultados → un `atomicAdd` por bloque.
+
+## v5: cooperative groups
+
+La misma idea, sin aritmética de lanes ni máscaras:
+
+``` cpp
+#include <cooperative_groups.h>
+#include <cooperative_groups/reduce.h>
+namespace cg = cooperative_groups;
+
+__global__ void reduce5_cg(const float* x, float* out, int n) {
+    auto block = cg::this_thread_block();
+    auto warp  = cg::tiled_partition<32>(block);
+    float acc = 0.0f;
+    for (int i = blockIdx.x * blockDim.x + threadIdx.x; i < n; i += blockDim.x * gridDim.x)
+        acc += x[i];
+    acc = cg::reduce(warp, acc, cg::plus<float>());
+    if (warp.thread_rank() == 0) atomicAdd(out, acc);
+}
+```
+
+# Delegar {background-color="#0f3d26"}
+
+## v6: bibliotecas
+
+::: panel-tabset
+### CUB
+
+``` cpp
+#include <cub/cub.cuh>
+void* tmp = nullptr;  size_t bytes = 0;
+cub::DeviceReduce::Sum(tmp, bytes, d_x, d_out, n);  // 1ª llamada: ¿cuánta memoria?
+cudaMalloc(&tmp, bytes);
+cub::DeviceReduce::Sum(tmp, bytes, d_x, d_out, n);  // 2ª llamada: reduce
+```
+
+### Thrust
+
+``` cpp
+#include <thrust/reduce.h>
+#include <thrust/execution_policy.h>
+float s = thrust::reduce(thrust::device, d_x, d_x + n, 0.0f);
+```
+
+### C++ estándar (nvc++)
+
+``` cpp
+#include <execution>
+#include <numeric>
+float s = std::reduce(std::execution::par_unseq, v.begin(), v.end(), 0.0f);
+// nvc++ -stdpar=gpu programa.cpp
+```
+
+### CuPy
+
+``` python
+import cupy as cp
+x = cp.random.random(2**26, dtype=cp.float32)
+s = x.sum()
+```
+:::
+
+. . .
+
+Thrust usa CUB por dentro. CUB, Thrust y libcu++ forman hoy **CCCL** y vienen con el CUDA Toolkit.
+
+# Medir {background-color="#0f3d26"}
+
+## ¿Qué tan rápido podría ir?
+
+Para sumar $N$ floats hay que **leer $4N$ bytes** y hacer $N$ sumas:
+
+$$\text{intensidad aritmética} = \frac{1 \text{ flop}}{4 \text{ bytes}} = 0.25 \ \text{flop/byte}$$
+
+La reducción está **limitada por la memoria**, no por el cálculo. La métrica que importa es el ancho de banda efectivo:
+
+$$B_\text{ef} = \frac{4N \text{ bytes}}{t}$$
+
+y compararlo con el **pico teórico** de la GPU (hoja de datos):
+
+| GPU | Pico teórico |
+|---|---|
+| Tesla T4 (Colab) | 320 GB/s |
+| RTX 3080 (cluster) | 760 GB/s |
+
+## Manos a la obra: completen la tabla
+
+``` bash
+nvcc -O3 -arch=native reduccion.cu -o reduccion
+./reduccion
+```
+
+| Versión | Tiempo (ms) | $B_\text{ef}$ (GB/s) | % del pico |
+|---|---|---|---|
+| v0 atomicAdd | | | |
+| v1 intercalada | | | |
+| v2 secuencial | | | |
+| v3 grid-stride | | | |
+| v4 shuffle | | | |
+| v5 cooperative groups | | | |
+| v6 CUB / Thrust | | | |
+
+¿Cuál es la primera versión que llega cerca del pico? ¿Por qué ya no mejora después?
+
+## Herramientas de medición
+
+`nvprof` y `nvvp` **no funcionan** en GPUs desde Volta (2017). Hoy:
+
+``` bash
+# Línea de tiempo: copias, kernels, API de CUDA
+nsys profile --stats=true ./reduccion
+
+# Un kernel en detalle: ¿qué fracción del ancho de banda pico usa?
+ncu --section SpeedOfLight ./reduccion
+
+# ¿Me olvidé un __syncthreads()? Detecta carreras en shared
+compute-sanitizer --tool racecheck ./reduccion 20
+```
+
+::: {.callout-note}
+`nsys-ui` y `ncu-ui` abren los reportes en forma gráfica en sus computadoras.
+:::
+
+# Precisión {background-color="#0f3d26"}
+
+## La suma de floats no es asociativa
+
+$$(a + b) + c \neq a + (b + c) \quad \text{en punto flotante}$$
+
+- Un float tiene 24 bits de mantisa: a partir de $2^{24} \approx 1.7\times10^7$, **sumar 1 no cambia nada**.
+- La suma **en serie** acumula un error que crece como $O(N)$.
+- El **árbol** suma números de tamaño parecido: el error crece como $O(\log N)$.
+
+. . .
+
+`reduccion.cu` imprime el error relativo de cada versión y de la suma en serie en la CPU. **Comparen.**
+
+. . .
+
+- Con `atomicAdd` de floats el orden cambia entre corridas: el resultado **no es reproducible bit a bit**.
+- Remedios: acumular en `double`, suma compensada de Kahan, o una reducción de orden fijo.
+
+## Para llevarse
+
+1. Reducción = torneo: $N-1$ operaciones en $\log_2 N$ pasos.
+2. Lo que limita es **leer la memoria**: medir $B_\text{ef}$ contra el pico.
+3. Más trabajo por hilo (grid-stride) y menos sincronización (shuffle) acercan al pico.
+4. En la práctica: **CUB, Thrust o CuPy**. Escribir el kernel sirve para entender y para **fusionar** la reducción con otra cuenta.
+5. En paralelo el resultado depende del orden: pensar en la precisión.
+
+## Tarea
+
+1. Completar la tabla de rendimiento en el cluster (RTX 30xx) **y** en Colab (T4).
+2. Modificar v4 para calcular el **máximo** en lugar de la suma.
+3. **Fusión de kernels**: calcular media y varianza de `x` en **una sola pasada** (pista: reducir pares $(\sum x, \sum x^2)$).
+4. Repetir la suma en `double`. ¿Cuánto más lenta es en la RTX? ¿Por qué?
+
+## Referencias
+
+- Hwu, Kirk y El Hajj, *Programming Massively Parallel Processors*, 4ª ed. (2022), capítulo de reducción.
+- R. Ansorge, *Programming in Parallel with CUDA* (Cambridge, 2022).
+- M. Harris, [*Optimizing Parallel Reduction in CUDA*](https://developer.download.nvidia.com/assets/cuda/files/reduction.pdf) (2007): las versiones v1–v3.
+- [CUDA C++ Programming Guide](https://docs.nvidia.com/cuda/cuda-c-programming-guide/): warp shuffle y cooperative groups.
+- [Documentación de CCCL](https://nvidia.github.io/cccl/): CUB y Thrust.
+- [Nsight Compute](https://docs.nvidia.com/nsight-compute/) y [Nsight Systems](https://docs.nvidia.com/nsight-systems/).

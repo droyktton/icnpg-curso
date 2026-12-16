@@ -1,0 +1,22 @@
+# Quarto
+_site/
+.quarto/
+*_files/
+clases/**/index.html
+
+# Compilación
+*.o
+*.out
+a.out
+*.nsys-rep
+*.ncu-rep
+*.sqlite
+
+# Editores y sistema
+*~
+.~lock.*
+.DS_Store
+.ipynb_checkpoints/
+
+/.quarto/
+**/*.quarto_ipynb

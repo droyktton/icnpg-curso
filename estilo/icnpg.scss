@@ -1,0 +1,22 @@
+/*-- scss:defaults --*/
+@import url('https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&family=JetBrains+Mono:wght@400;600&display=swap');
+$font-family-sans-serif: "Source Sans 3", "Helvetica Neue", Arial, sans-serif;
+$font-family-monospace: "JetBrains Mono", Menlo, monospace;
+$body-bg: #ffffff;
+$body-color: #14261c;
+$link-color: #1b7a4b;
+$presentation-heading-color: #0f3d26;
+$presentation-heading-font-weight: 700;
+$presentation-font-size-root: 32px;
+$code-block-font-size: 0.62em;
+
+/*-- scss:rules --*/
+.reveal h1, .reveal h2 { letter-spacing: -0.01em; }
+.reveal .slide-number, .reveal .footer { font-size: 0.45em; color: #567; }
+.reveal table { font-size: 0.72em; }
+.reveal table th { border-bottom: 2px solid #1b5e3c; }
+.reveal section.title-slide h1 { color: #0f3d26; font-size: 2.2em; }
+.reveal .title-slide .subtitle { color: #1b7a4b; }
+.reveal section > h1:only-child { color: #fff; }
+.reveal .slides section.has-dark-background h1 { color: #fff; }
+.reveal code, .reveal pre { font-variant-ligatures: none; font-feature-settings: "liga" 0, "calt" 0; }
