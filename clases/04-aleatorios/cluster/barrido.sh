@@ -54,6 +54,7 @@ fi
     echo "job:      ${JOB_ID:-${SLURM_JOB_ID:-interactivo}}"
     echo "arch:     $ARCH"
     nvcc --version | tail -n 2
+    echo "cpu:      $(grep -m1 "model name" /proc/cpuinfo | cut -d: -f2 | sed 's/^ //') ($(nproc) núcleos disponibles, OMP_NUM_THREADS=${OMP_NUM_THREADS:-sin fijar})"
     nvidia-smi -i "$GPU_ID" --query-gpu=name,driver_version,memory.total,clocks.max.sm,clocks.max.mem,power.limit --format=csv
 } > "$OUT/$TAG.txt"
 

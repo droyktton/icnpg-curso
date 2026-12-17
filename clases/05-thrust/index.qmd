@@ -1,0 +1,404 @@
+---
+title: "Thrust"
+subtitle: "Algoritmos paralelos sin escribir kernels"
+author: "ICNPG 2027 · Clase 5"
+lang: es
+format:
+  revealjs:
+    theme: [default, ../../estilo/icnpg.scss]
+    slide-number: true
+    hash-type: number
+    code-copy: true
+    code-line-numbers: false
+    highlight-style: github
+    footer: "ICNPG 2027 · Introducción al Cálculo Numérico en Procesadores Gráficos"
+    transition: none
+    width: 1280
+    height: 720
+---
+
+## ¿Por qué una biblioteca?
+
+En la clase 3 escribimos siete reducciones. La mejor la hizo **CUB**, con una línea.
+
+La mayoría de los programas científicos son combinaciones de pocos **patrones paralelos**:
+
+- **map**: aplicar $f$ a cada elemento (sumar vectores, un paso de Euler)
+- **reduce**: combinar todo en un número (energía, norma, máximo)
+- **scan**: sumas parciales (compactar, histogramas acumulados)
+- **sort**: ordenar (por celda, por clave, para buscar vecinos)
+
+. . .
+
+**Thrust** da esos patrones ya optimizados, con la interfaz de la STL de C++. Viene con CUDA (junto con CUB y libcu++, en [CCCL](https://nvidia.github.io/cccl/)): no hay nada que instalar ni enlazar.
+
+## Primer programa
+
+``` cpp
+#include <thrust/device_vector.h>
+#include <thrust/transform.h>
+using namespace thrust::placeholders;
+
+int main() {
+    thrust::device_vector<float> x(4), y(4);       // memoria en la GPU
+    x[0] = 1; x[1] = 2; x[2] = 3; x[3] = 4;        // (cada asignación es una copia)
+    y[0] = 4; y[1] = 3; y[2] = 2; y[3] = 1;
+
+    thrust::transform(x.begin(), x.end(), y.begin(), y.begin(), _1 + _2);   // y = x + y
+
+    for (int i = 0; i < 4; i++) std::cout << y[i] << "\n";                  // 5 5 5 5
+}
+```
+
+- Ni `cudaMalloc`, ni `cudaMemcpy`, ni `<<<bloques, hilos>>>`, ni `cudaFree`.
+- `thrust::transform` lanza un kernel; el tamaño de la grilla lo elige Thrust.
+- Se compila igual que siempre: `nvcc -O3 -arch=native suma.cu -o suma`.
+
+## Contenedores
+
+``` cpp
+thrust::host_vector<float>   h(N);      // en la RAM, como std::vector
+thrust::device_vector<float> d = h;     // cudaMalloc + cudaMemcpy, en una línea
+thrust::copy(d.begin(), d.end(), h.begin());    // y de vuelta
+```
+
+- Liberan la memoria solos al salir de su alcance.
+- `d[i]` funciona desde el host, pero **cada acceso es una copia** por el bus PCIe.
+
+. . .
+
+::: {.callout-warning}
+## Un error clásico
+``` cpp
+for (int i = 0; i < N; i++) std::cout << d[i] << "\n";   // N copias de 4 bytes
+```
+Para leer muchos elementos: copiar **una vez** a un `host_vector` y leer de ahí.
+:::
+
+## Algoritmos
+
+| Algoritmo | Patrón | Ejemplo |
+|---|---|---|
+| `transform` | map | $y = ax + y$; un paso de Euler |
+| `reduce`, `transform_reduce` | reduce | norma, energía, magnetización |
+| `inclusive_scan`, `exclusive_scan` | scan | posiciones de salida al compactar |
+| `sort`, `sort_by_key` | sort | partículas por celda |
+| `count_if`, `copy_if`, `remove_if` | compactar | partículas dentro de una región |
+| `min_element`, `max_element` | reduce | $\Delta t$ por la condición CFL |
+| `fill`, `sequence`, `generate` | inicializar | condiciones iniciales |
+| `for_each` | map sin salida | actualizar varios arreglos a la vez |
+
+Todos reciben **rangos de iteradores** (`inicio`, `fin`) y, cuando corresponde, una **operación**.
+
+## Tres formas de pasar la operación
+
+::: columns
+::: {.column width="50%"}
+**Functor**: un `struct` con `operator()`
+
+``` cpp
+struct saxpy {
+    float a;
+    __host__ __device__
+    float operator()(float x, float y) const {
+        return a * x + y;
+    }
+};
+thrust::transform(x.begin(), x.end(), y.begin(),
+                  y.begin(), saxpy{2.0f});
+```
+:::
+::: {.column width="50%"}
+**Placeholders**: expresiones cortas
+
+``` cpp
+using namespace thrust::placeholders;
+thrust::transform(x.begin(), x.end(), y.begin(),
+                  y.begin(), a * _1 + _2);
+```
+
+**Lambda** de device
+
+``` cpp
+thrust::transform(x.begin(), x.end(), y.begin(),
+    y.begin(), [=] __device__ (float x, float y) {
+        return a * x + y; });
+```
+Compilar con `--extended-lambda`.
+:::
+:::
+
+El functor es el más general: tiene estado, sirve en host y device y compila con cualquier versión de CUDA.
+
+## Mezclar Thrust con kernels propios
+
+::: columns
+::: {.column width="50%"}
+De Thrust a CUDA: el puntero crudo
+
+``` cpp
+thrust::device_vector<float> x(N);
+float* p = thrust::raw_pointer_cast(x.data());
+mi_kernel<<<bloques, 256>>>(p, N);
+```
+:::
+::: {.column width="50%"}
+De CUDA a Thrust: la política de ejecución
+
+``` cpp
+float* p;
+cudaMalloc(&p, N * sizeof(float));
+float s = thrust::reduce(thrust::device, p, p + N);
+```
+:::
+:::
+
+- Con un `device_vector` Thrust **sabe** que los datos están en la GPU.
+- Con un puntero crudo no: hay que decírselo con `thrust::device`. Sin eso, lo trata como memoria de host y el programa falla.
+
+Thrust no reemplaza a los kernels: los complementa. Se escribe a mano lo que no es un patrón.
+
+# Fusión {background-color="#0f3d26"}
+
+## El problema de hoy
+
+Dados $x$ e $y$ con $N$ elementos, calcular
+
+$$S = \frac{\sum_i z_i}{\sqrt{\sum_i z_i^2}}, \qquad z_i = x_i + y_i$$
+
+. . .
+
+¿Cuánto **tiene** que costar? Hay que leer $x$ e $y$ una vez: **8 bytes por elemento**. Las cuentas son pocas: es un problema limitado por la memoria, como la reducción de la clase 3.
+
+. . .
+
+Vamos a escribir cuatro programas correctos que dan el mismo $S$ y mueven distinta cantidad de memoria. Todo en [`fusion.cu`](fusion.cu).
+
+## Como en NumPy: 4 pasadas
+
+``` cpp
+thrust::transform(x.begin(), x.end(), y.begin(), z.begin(), _1 + _2);  // lee 2, escribe 1
+thrust::transform(z.begin(), z.end(), zz.begin(), _1 * _1);             // lee 1, escribe 1
+float sz  = thrust::reduce(z.begin(), z.end());                        // lee 1
+float szz = thrust::reduce(zz.begin(), zz.end());                      // lee 1
+return sz / std::sqrt(szz);
+```
+
+- Cada línea es al menos un kernel, y cada una recorre la memoria completa.
+- Dos vectores temporales de $N$ floats.
+- **7 floats por elemento** contra los 2 indispensables: a lo sumo $2/7 \approx 29\,\%$ del pico.
+
+Es exactamente lo que hace `S = (x + y).sum() / np.linalg.norm(x + y)`.
+
+## `transform_reduce`: 3 pasadas
+
+``` cpp
+thrust::transform(x.begin(), x.end(), y.begin(), z.begin(), _1 + _2);     // lee 2, escribe 1
+float szz = thrust::transform_reduce(z.begin(), z.end(), cuadrado(),      // lee 1
+                                     0.0f, thrust::plus<float>());
+float sz  = thrust::reduce(z.begin(), z.end());                           // lee 1
+```
+
+`transform_reduce(inicio, fin, f, valor_inicial, op)` calcula $\mathrm{op}_i\, f(z_i)$ **sin guardar** $f(z_i)$: aplica $f$ al leer cada elemento, en el mismo kernel de la reducción.
+
+Ahorramos `zz`: **5 floats** por elemento.
+
+## `zip_iterator`: 2 pasadas, sin temporales
+
+``` cpp
+auto ini = thrust::make_zip_iterator(thrust::make_tuple(x.begin(), y.begin()));
+auto fin = ini + n;
+float sz  = thrust::transform_reduce(ini, fin, suma_xy(), 0.0f, thrust::plus<float>());
+float szz = thrust::transform_reduce(ini, fin, suma_xy_al_cuadrado(), 0.0f, thrust::plus<float>());
+```
+``` cpp
+struct suma_xy_al_cuadrado {
+    __host__ __device__ float operator()(const thrust::tuple<float, float>& t) const {
+        float z = thrust::get<0>(t) + thrust::get<1>(t);
+        return z * z;
+    }
+};
+```
+
+El *zip* presenta los dos arreglos como **un solo arreglo de pares** $(x_i, y_i)$. No se copia nada: es una forma de recorrerlos juntos. $z$ ya no existe en memoria: **4 floats** por elemento.
+
+## Una pasada: reducir tuplas
+
+``` cpp
+typedef thrust::tuple<float, float> par;
+struct z_y_z2 {                                 // (x_i, y_i) -> (z_i, z_i^2)
+    __host__ __device__ par operator()(const thrust::tuple<float, float>& t) const {
+        float z = thrust::get<0>(t) + thrust::get<1>(t);
+        return par(z, z * z);
+    }
+};
+struct suma_pares {                             // suma componente a componente
+    __host__ __device__ par operator()(const par& a, const par& b) const {
+        return par(thrust::get<0>(a) + thrust::get<0>(b), thrust::get<1>(a) + thrust::get<1>(b));
+    }
+};
+par s = thrust::transform_reduce(ini, fin, z_y_z2(), par(0.0f, 0.0f), suma_pares());
+```
+
+Las dos sumas en el mismo recorrido: **2 floats por elemento**, el mínimo. La operación sigue siendo asociativa, así que `reduce` la acepta.
+
+## Cuatro versiones, un mismo resultado
+
+| Versión | Floats por elemento | Kernels | Techo (fracción del pico) |
+|---|---|---|---|
+| 4 pasadas (`z` y `zz`) | 7 | 4 | 29 % |
+| 3 pasadas (`z`) | 5 | 3 | 40 % |
+| 2 pasadas (`zip`) | 4 | 2 | 50 % |
+| 1 pasada (`zip` + tupla) | 2 | 1 | 100 % |
+| referencia: copiar `x` | 2 | 1 | 100 % |
+
+**Fusionar** operaciones es la optimización más rentable en problemas limitados por la memoria: no hace falta saber nada del hardware, solo contar lecturas y escrituras.
+
+. . .
+
+La próxima clase: más *fancy iterators* (`counting`, `transform`, `permutation`) para fusionar todavía más.
+
+## Una trampa: el valor inicial
+
+``` cpp
+thrust::device_vector<float> x(4, 0.6f);
+thrust::transform_reduce(x.begin(), x.end(), cuadrado(), 0,    thrust::plus<float>());  // 0
+thrust::transform_reduce(x.begin(), x.end(), cuadrado(), 0.0f, thrust::plus<float>());  // 1.44
+```
+
+El **tipo del valor inicial** es el tipo del resultado, y también el del acumulador. Con `0` se suma en `int` y cada $0.36$ se trunca a cero.
+
+. . .
+
+No da error ni advertencia. Siempre: `0.0f` para `float`, `0.0` para `double`.
+
+# Portabilidad {background-color="#0f3d26"}
+
+## Un código, tres destinos
+
+[`portable.cu`](portable.cu) usa solo Thrust, sin nada de CUDA. Se compila para tres *backends* sin tocar una línea:
+
+``` bash
+nvcc -O3 -arch=native portable.cu -o portable_gpu                                  # GPU
+g++ -O3 -fopenmp -x c++ -DTHRUST_DEVICE_SYSTEM=THRUST_DEVICE_SYSTEM_OMP \
+    -I$CUDA/include -I$CUDA/include/cccl portable.cu -o portable_omp               # CPU, OpenMP
+g++ -O3 -x c++ -DTHRUST_DEVICE_SYSTEM=THRUST_DEVICE_SYSTEM_CPP \
+    -I$CUDA/include -I$CUDA/include/cccl portable.cu -o portable_cpp               # CPU, serial
+```
+
+`device_vector` pasa a vivir en la RAM y los algoritmos corren en la CPU.
+
+## Políticas de ejecución
+
+También se puede elegir el destino **en cada llamada**, dentro del mismo programa:
+
+``` cpp
+template <typename Politica, typename It>
+float una_pasada(const Politica& pol, It x, It y, long long n) {
+    auto ini = thrust::make_zip_iterator(thrust::make_tuple(x, y));
+    par s = thrust::transform_reduce(pol, ini, ini + n, z_y_z2(), par(0.0f, 0.0f), suma_pares());
+    return thrust::get<0>(s) / std::sqrt(thrust::get<1>(s));
+}
+
+una_pasada(thrust::device,   x.begin(), y.begin(), n);   // GPU, sobre device_vector
+una_pasada(thrust::omp::par, px, py, n);                 // CPU con OpenMP, sobre punteros de host
+una_pasada(thrust::cpp::par, px, py, n);                 // CPU serial
+```
+
+`fusion.cu` mide las tres (OpenMP necesita compilar con `-Xcompiler -fopenmp`). ¿Cuántos núcleos de CPU hacen falta para empatar con la GPU?
+
+# Medir {background-color="#0f3d26"}
+
+## Manos a la obra: completen la tabla
+
+``` bash
+nvcc -O3 -arch=native -Xcompiler -fopenmp fusion.cu -o fusion
+./fusion          # N = 2^26
+./fusion 20       # N = 2^20
+```
+
+| Versión | ms | GB/s útiles | % del pico |
+|---|---|---|---|
+| 4 pasadas (`z` y `zz`) | | | |
+| 3 pasadas (`z`) | | | |
+| 2 pasadas (`zip`) | | | |
+| 1 pasada (`zip` + tupla) | | | |
+| referencia: copia | | | |
+| CPU serial / OpenMP | | | |
+
+"GB/s útiles" = 8 bytes por elemento / tiempo. Para experimentar sin cluster: [**notebook en Colab**](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/05-thrust/fusion.ipynb).
+
+## Qué mirar
+
+- **$N$ grande**: ¿cada versión llega a su techo de la tabla? ¿La de una pasada empata con la copia?
+- **$N$ chico**: todas se aplastan contra un piso. Cada llamada de Thrust lanza kernels, pide memoria temporal y espera el resultado: decenas de µs que no dependen de $N$.
+- **`nsys profile --stats=true ./fusion 24`**: ¿cuántos kernels y cuántos `cudaMalloc` hay por cada versión?
+- **CPU**: ¿cuánto gana OpenMP sobre el serial? ¿Escala con los núcleos? ¿Y el error de la suma serial?
+
+. . .
+
+Moraleja: con bibliotecas se programa **rápido**, pero el rendimiento depende de **cómo** se combinan las llamadas.
+
+## Medición en serio: del Colab al cluster
+
+``` bash
+cd clases/05-thrust/cluster
+qsub job_sge.sh                     # o: sbatch job_slurm.sh
+python graficar.py resultados/*.csv
+```
+
+- `barrido.sh` compila para la GPU asignada y barre $N = 2^{14} \dots 2^{27}$.
+- La versión OpenMP usa tantos hilos como `OMP_NUM_THREADS`: los scripts lo fijan con los núcleos que asigna el sistema de colas. Anótenlo en el informe.
+- `graficar.py` dibuja GB/s útiles vs $N$ (escala logarítmica: la CPU queda muy abajo) e imprime el % del pico.
+
+Detalles: [guía del cluster](../../cluster.qmd) y [plantilla del informe](https://github.com/droyktton/icnpg-curso/blob/main/plantillas/informe_performance.md).
+
+# Desde Python {background-color="#0f3d26"}
+
+## CuPy: el mismo problema
+
+``` python
+z = x + y
+S = z.sum() / cp.linalg.norm(z)          # como "4 pasadas": un kernel por operación
+```
+
+Para fusionar, CuPy tiene `ReductionKernel`: un *map* y una reducción en un solo kernel.
+
+``` python
+suma_z = cp.ReductionKernel("T x, T y", "T s", "x + y", "a + b", "s = a", "0", "suma_z")
+suma_z2 = cp.ReductionKernel("T x, T y", "T s", "(x + y) * (x + y)", "a + b", "s = a", "0", "suma_z2")
+S = suma_z(x, y) / cp.sqrt(suma_z2(x, y))   # como "2 pasadas": z no existe en memoria
+```
+
+Es la misma idea que `transform_reduce` sobre un `zip_iterator`. En el [notebook](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/05-thrust/fusion.ipynb) se comparan los tiempos.
+
+## Buenas prácticas
+
+1. No leer elemento por elemento un `device_vector` desde el host: copiar una vez.
+2. Preferir un algoritmo de Thrust a un `for` en el host.
+3. **Fusionar**: `transform_reduce`, `zip_iterator`, tuplas. Contar floats por elemento.
+4. Cuidado con el **tipo del valor inicial** de `reduce` y `transform_reduce`.
+5. `reduce` devuelve el resultado al host: **sincroniza**. Para encadenar trabajo en la GPU sin esperar, escribir el resultado en memoria de device.
+6. Si el problema no es un patrón, escribir el kernel, sobre `raw_pointer_cast(x.data())`.
+
+## Para llevarse
+
+1. Thrust = STL para la GPU: **contenedores**, **algoritmos**, **iteradores**.
+2. La operación se pasa como functor, placeholder o lambda.
+3. Problemas limitados por la memoria: el tiempo es proporcional a los **floats movidos por elemento**.
+4. **Fusionar** baja ese número sin tocar el hardware: de 7 a 2 floats, de 29 % a 100 % del pico.
+5. El mismo código corre en GPU, CPU multinúcleo o CPU serial, cambiando la **política de ejecución**.
+
+## Tarea
+
+1. **Informe de performance** (para la próxima clase): barrido de `fusion.cu` en el cluster, con la [plantilla](https://github.com/droyktton/icnpg-curso/blob/main/plantillas/informe_performance.md). ¿Cada versión llega a su techo? ¿Cuántos núcleos de CPU empatan con la GPU?
+2. **Media y varianza en una pasada**: $\langle x\rangle$ y $\langle x^2\rangle - \langle x\rangle^2$ con una tupla. Probar con $x_i = 10^4 + u_i$, $u_i$ uniforme en $[0,1)$. ¿Cuánto vale la varianza? ¿Cuánto debería valer? ¿Y en `double`?
+3. **Compactar**: con `count_if` y `copy_if`, quedarse con las partículas dentro de una esfera. Medir contra `remove_if`.
+4. **Ordenar**: `thrust::sort` de $2^{26}$ floats en la GPU contra `std::sort` y contra `thrust::sort(thrust::omp::par, ...)` en la CPU.
+
+## Referencias
+
+- [Documentación de Thrust](https://nvidia.github.io/cccl/thrust/) (parte de CCCL) y sus [ejemplos](https://github.com/NVIDIA/cccl/tree/main/thrust/examples).
+- N. Bell y J. Hoberock, "Thrust: A productivity-oriented library for CUDA", en *GPU Computing Gems, Jade Edition* (2011).
+- W. Hwu, D. Kirk, I. El Hajj, *Programming Massively Parallel Processors*, 4ª ed. (2022): patrones reduce, scan y sort.
+- CuPy: [kernels definidos por el usuario](https://docs.cupy.dev/en/stable/user_guide/kernel.html) (`ElementwiseKernel`, `ReductionKernel`, `cupy.fuse`).

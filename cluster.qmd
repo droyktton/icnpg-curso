@@ -129,6 +129,17 @@ T=$(sed -n "${SGE_TASK_ID}p" temperaturas.txt)
 ./ising $T > ising_T${T}.dat
 ```
 
+### Comparar con la CPU: hilos de OpenMP
+
+Algunas clases (Thrust) miden también la versión en CPU con OpenMP. Esa versión usa tantos hilos como diga `OMP_NUM_THREADS`, y lo justo es que coincida con los núcleos que el sistema de colas **asignó** al trabajo, no con todos los del nodo:
+
+``` bash
+export OMP_NUM_THREADS=${NSLOTS:-1}                 # SGE: núcleos pedidos con -pe (consultar el nombre)
+export OMP_NUM_THREADS=${SLURM_CPUS_PER_TASK:-1}    # SLURM: con #SBATCH --cpus-per-task=4
+```
+
+Los `job_sge.sh` y `job_slurm.sh` de esas clases ya lo hacen. Anoten el número de hilos en el informe.
+
 ## Medir en serio
 
 Lo que separa una medición de un número suelto:
