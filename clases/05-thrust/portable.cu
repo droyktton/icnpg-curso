@@ -5,14 +5,20 @@
 //
 //   GPU:          nvcc -O3 -arch=native portable.cu -o portable_gpu
 //   CPU OpenMP:   g++ -O3 -fopenmp -x c++ -DTHRUST_DEVICE_SYSTEM=THRUST_DEVICE_SYSTEM_OMP \
-//                     -I$CUDA/include -I$CUDA/include/cccl portable.cu -o portable_omp
+//                     -I$INC portable.cu -o portable_omp
 //   CPU serial:   g++ -O3 -x c++ -DTHRUST_DEVICE_SYSTEM=THRUST_DEVICE_SYSTEM_CPP \
-//                     -I$CUDA/include -I$CUDA/include/cccl portable.cu -o portable_cpp
+//                     -I$INC portable.cu -o portable_cpp
 //
-// ($CUDA es la carpeta de CUDA, por ejemplo /usr/local/cuda. Desde CUDA 13 los headers de
-// Thrust están en include/cccl; antes, en include. Pasar las dos carpetas sirve para ambos.)
+// $INC es la carpeta donde están los headers de Thrust. Depende de la versión de CUDA
+// (desde CUDA 13 están en include/cccl) y de cómo se instaló (/usr/local/cuda, un módulo,
+// el HPC SDK...). Lo más seguro es preguntarle a nvcc:
+//   INC=$(dirname $(dirname $(echo '#include <thrust/version.h>' | nvcc -x cu -M -E - \
+//         | grep -o '[^ ]*thrust/version.h' | head -1)))
 //
-// Correr:   ./portable_gpu [log2N]      (por defecto N = 2^25)
+// Correr:   ./portable_gpu [log2N]      (por defecto N = 2^26)
+//
+// Ojo con la CPU serial: suma los N cuadrados en float, de a uno. Cuando la suma pasa de
+// 2^24, cada término (< 1) es menor que medio ulp y se pierde (como en la clase 3).
 
 #include <chrono>
 #include <cmath>
@@ -41,7 +47,7 @@ struct cuadrado {
 };
 
 int main(int argc, char** argv) {
-    int log2n = (argc > 1) ? atoi(argv[1]) : 25;
+    int log2n = (argc > 1) ? atoi(argv[1]) : 26;
     long long n = 1LL << log2n;
 
     // "device" es la GPU con nvcc, o la CPU si se eligió otro backend.

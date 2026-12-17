@@ -248,8 +248,8 @@ Para experimentar sin cluster: [**notebook en Colab**](https://colab.research.go
 - **Kernel contra `for_each`**: ¿hay diferencia? Thrust genera el mismo kernel.
 - **Estilo NumPy**: ¿es $60/28 \approx 2$ veces más lento? Así funciona cualquier biblioteca que hace una operación por llamada.
 - **$N$ chico**: $T$ lanzamientos de unos µs cada uno ponen un piso al tiempo. ¿Desde qué $N$ se nota?
-- **$T$ pasos por lanzamiento**: ¿cuántas veces más rápido? ¿Llega al pico de FLOPS de la GPU?
-- **CPU**: ahora que el problema está limitado por el cómputo, la comparación es justa. ¿Cuántos núcleos empatan con la GPU?
+- **$T$ pasos por lanzamiento**: ¿cuántas veces más rápido? Sus GB/s quedan lejos del pico: ya no la limita la memoria. Comparen Gpasos/s × 10 con el pico de FLOPS.
+- **CPU**: ¿cuántos núcleos empatan con la GPU? Ojo: cada hilo integra una población por vez, sin SIMD; vectorizando, la CPU podría ganar un orden de magnitud.
 - **Error**: todas las versiones comparan contra Euler en doble precisión. ¿De qué orden es la diferencia?
 
 ## Medición en serio: del Colab al cluster

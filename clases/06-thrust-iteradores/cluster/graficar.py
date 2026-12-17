@@ -53,10 +53,11 @@ fig.savefig("barrido.png", dpi=150)
 # (la versión CPU se mide solo hasta 2^22).
 kmax = df.groupby(["gpu", "version"])["log2n"].transform("max")
 grande = df[df["log2n"] == kmax]
-tabla = grande.pivot_table(index="version", columns="gpu", values="gps", sort=False)
+orden = list(df["version"].unique())   # el orden en que el programa mide las versiones
+tabla = grande.pivot_table(index="version", columns="gpu", values="gps").reindex(orden)
 print(f"\nGpasos/s en el N más grande medido:\n{tabla.round(2).to_string()}")
-bw = grande.pivot_table(index="version", columns="gpu", values="gbs", sort=False)
-print(f"\nGB/s (bytes que cada versión mueve de verdad):\n{bw.round(0).to_string()}")
+bw = grande.pivot_table(index="version", columns="gpu", values="gbs").reindex(orden)
+print(f"\nGB/s (bytes que cada versión mueve de verdad):\n{bw.round(1).to_string()}")
 for gpu in gpus:
     if gpu in PICO:
         gpu_solo = bw[~bw.index.str.startswith("CPU")]

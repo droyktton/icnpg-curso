@@ -281,12 +281,16 @@ No da error ni advertencia. Siempre: `0.0f` para `float`, `0.0` para `double`.
 ``` bash
 nvcc -O3 -arch=native portable.cu -o portable_gpu                                  # GPU
 g++ -O3 -fopenmp -x c++ -DTHRUST_DEVICE_SYSTEM=THRUST_DEVICE_SYSTEM_OMP \
-    -I$CUDA/include -I$CUDA/include/cccl portable.cu -o portable_omp               # CPU, OpenMP
+    -I$INC portable.cu -o portable_omp                                             # CPU, OpenMP
 g++ -O3 -x c++ -DTHRUST_DEVICE_SYSTEM=THRUST_DEVICE_SYSTEM_CPP \
-    -I$CUDA/include -I$CUDA/include/cccl portable.cu -o portable_cpp               # CPU, serial
+    -I$INC portable.cu -o portable_cpp                                             # CPU, serial
 ```
 
-`device_vector` pasa a vivir en la RAM y los algoritmos corren en la CPU.
+`device_vector` pasa a vivir en la RAM y los algoritmos corren en la CPU. `$INC` es la carpeta de los headers de Thrust: el comentario de `portable.cu` muestra cómo preguntársela a `nvcc`.
+
+. . .
+
+Con $N = 2^{26}$ la CPU serial da **otra norma**: suma en `float` de a un término, y pasado $2^{24}$ los términos se pierden (clase 3). OpenMP y la GPU suman en árbol y no tienen el problema.
 
 ## Políticas de ejecución
 
@@ -331,9 +335,9 @@ nvcc -O3 -arch=native -Xcompiler -fopenmp fusion.cu -o fusion
 ## Qué mirar
 
 - **$N$ grande**: ¿cada versión llega a su techo de la tabla? ¿La de una pasada empata con la copia?
-- **$N$ chico**: todas se aplastan contra un piso. Cada llamada de Thrust lanza kernels, pide memoria temporal y espera el resultado: decenas de µs que no dependen de $N$.
-- **`nsys profile --stats=true ./fusion 24`**: ¿cuántos kernels y cuántos `cudaMalloc` hay por cada versión?
-- **CPU**: ¿cuánto gana OpenMP sobre el serial? ¿Escala con los núcleos? ¿Y el error de la suma serial?
+- **$N$ chico**: todas se aplastan contra un piso. Cada `reduce` lanza kernels, hace `cudaMalloc` y `cudaFree` de memoria temporal y espera el resultado: de 0,1 a 0,3 ms que no dependen de $N$. Ahí la CPU con OpenMP (datos en caché) **puede ganarle** a la GPU.
+- **`nsys profile --stats=true ./fusion 22`**: ¿cuántos kernels y cuántos `cudaMalloc` hay por cada versión?
+- **CPU**: ¿cuánto gana OpenMP sobre el serial? ¿Escala con los núcleos? ¿Por qué el error de la suma serial llega al 40 % con $N = 2^{26}$?
 
 . . .
 
@@ -367,10 +371,19 @@ Para fusionar, CuPy tiene `ReductionKernel`: un *map* y una reducción en un sol
 ``` python
 suma_z = cp.ReductionKernel("T x, T y", "T s", "x + y", "a + b", "s = a", "0", "suma_z")
 suma_z2 = cp.ReductionKernel("T x, T y", "T s", "(x + y) * (x + y)", "a + b", "s = a", "0", "suma_z2")
-S = suma_z(x, y) / cp.sqrt(suma_z2(x, y))   # como "2 pasadas": z no existe en memoria
+S = suma_z(x, y) / cp.sqrt(suma_z2(x, y))   # ¡mucho más lento que el ingenuo!
 ```
 
-Es la misma idea que `transform_reduce` sobre un `zip_iterator`. En el [notebook](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/05-thrust/fusion.ipynb) se comparan los tiempos.
+. . .
+
+Reducir a **un escalar** usa **un solo bloque** (un bloque por elemento de salida). Solución: reducir por filas y sumar las filas.
+
+``` python
+X, Y = x.reshape(4096, -1), y.reshape(4096, -1)
+S = suma_z(X, Y, axis=1).sum() / cp.sqrt(suma_z2(X, Y, axis=1).sum())   # "2 pasadas" de verdad
+```
+
+Moraleja: **medir siempre**. En el [notebook](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/05-thrust/fusion.ipynb) se comparan las tres.
 
 ## Buenas prácticas
 
@@ -379,7 +392,8 @@ Es la misma idea que `transform_reduce` sobre un `zip_iterator`. En el [notebook
 3. **Fusionar**: `transform_reduce`, `zip_iterator`, tuplas. Contar floats por elemento.
 4. Cuidado con el **tipo del valor inicial** de `reduce` y `transform_reduce`.
 5. `reduce` devuelve el resultado al host: **sincroniza**. Para encadenar trabajo en la GPU sin esperar, escribir el resultado en memoria de device.
-6. Si el problema no es un patrón, escribir el kernel, sobre `raw_pointer_cast(x.data())`.
+6. Cada `reduce` pide y libera memoria temporal. Si se llama miles de veces con $N$ chico, usar un asignador con caché ([ejemplo](https://github.com/NVIDIA/cccl/blob/main/thrust/examples/cuda/custom_temporary_allocation.cu)).
+7. Si el problema no es un patrón, escribir el kernel, sobre `raw_pointer_cast(x.data())`.
 
 ## Para llevarse
 

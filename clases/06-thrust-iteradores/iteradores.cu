@@ -58,6 +58,8 @@ int main() {
     double pi = f.h * thrust::transform_reduce(thrust::device, thrust::make_counting_iterator(0LL),
                                                thrust::make_counting_iterator(n), f, 0.0,
                                                thrust::plus<double>());
+    // El error del punto medio es ~h^2/12 ~ 3e-16: con N = 2^24 ya está por debajo de la
+    // precisión de double y el error puede dar 0. Para verlo caer, probar con N chico.
     printf("1. counting_iterator:   pi ~ %.12f  (error %.1e, con N = 2^24 y sin memoria)\n", pi,
            std::fabs(pi - M_PI));
 
