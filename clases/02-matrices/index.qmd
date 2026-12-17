@@ -155,7 +155,7 @@ La memoria compartida es un **caché manejado a mano**: los hilos de un bloque l
 
 ![](figuras/tiles.svg){fig-align="center" height="330"}
 
-Cada bloque calcula un tile de $16 \times 16$ de C. Recorre la franja de A y la de B **de a un tile**: lo copia a compartida y cada hilo lo usa 16 veces. Las lecturas de memoria global bajan **16 veces**.
+Cada bloque calcula un tile de $16 \times 16$ de C. Recorre la franja de A y la de B **de a un tile**: lo copia a compartida y cada hilo lo usa 16 veces. Las lecturas de memoria global bajan **16 veces**... pero las cachés L1/L2 ya le ahorraban mucho a la ingenua: la ganancia medida es bastante menor.
 
 ## El kernel con tiles
 
@@ -191,6 +191,7 @@ Una **barrera** para todos los hilos del bloque: nadie sigue hasta que todos lle
 Sin barreras el resultado es **a veces** correcto: una *carrera*. Las detecta
 
 ``` bash
+nvcc -O3 -arch=native -lineinfo matmul.cu -o matmul -lcublas   # -lineinfo: informa la línea
 compute-sanitizer --tool racecheck ./matmul 8
 ```
 
@@ -226,7 +227,7 @@ Desde Volta (2017), las GPUs tienen **Tensor Cores**: unidades que multiplican p
 cublasSetMathMode(h, CUBLAS_TF32_TENSOR_OP_MATH);
 ```
 
-- Mucho más rápido... con un error relativo de $\sim 10^{-3}$ en lugar de $\sim 10^{-6}$.
+- Mucho más rápido... con un error relativo de $\sim 10^{-5}$–$10^{-4}$ en lugar de $\sim 10^{-6}$ (cada factor se redondea a $2^{-11}$; en la suma de $N$ términos los errores en parte se compensan).
 - PyTorch y TensorFlow lo usan **por defecto** en algunas operaciones.
 
 ¿Alcanza esa precisión para su problema? Lo retomamos en la clase de precisión mixta.

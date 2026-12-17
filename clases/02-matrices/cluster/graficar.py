@@ -23,7 +23,7 @@ PICO = {
     "NVIDIA GeForce GTX 1080 Ti": 11340,
     "NVIDIA GeForce GTX TITAN X": 6605,
     "NVIDIA RTX A4000": 19170,
-    "NVIDIA RTX A4000 Laptop GPU": 17510,   # 40 SM x 128 x 2 x 1.71 GHz
+    "NVIDIA RTX A4000 Laptop GPU": 15514,   # 40 SM x 128 x 2 x 1.515 GHz (reloj de CUDA; nvidia-smi da 1.71)
     "NVIDIA L4": 30290,
     "NVIDIA A100-SXM4-40GB": 19500,
 }
@@ -69,6 +69,6 @@ for gpu in gpus:
     if gpu in PICO:
         gpu_solo = tabla[~tabla.index.str.startswith("CPU")]
         print(f"\n% del pico FP32 en {gpu}:\n{(100 * gpu_solo[gpu] / PICO[gpu]).round(0).to_string()}")
-print(f"\nError relativo máximo por versión:\n{df.groupby('version', sort=False)['err_rel'].max().to_string()}")
+print(f"\nError relativo máximo por versión:\n{df.groupby('version', sort=False)['err_rel'].max().map('{:.1e}'.format).to_string()}")
 if plt.get_backend().lower() != "agg":   # sin pantalla (cluster): solo guardar
     plt.show()

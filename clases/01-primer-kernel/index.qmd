@@ -219,6 +219,8 @@ F_\text{pico} = 2 \times \text{núcleos} \times f_\text{SM}$$
 | Tesla T4 (Colab) | 40 | 320 GB/s | 8.1 TFLOP/s |
 | RTX 3080 (cluster) | 68 | 760 GB/s | 30 TFLOP/s |
 
+$f_\text{SM}$ es el reloj que informa CUDA; `nvidia-smi` puede dar un máximo más alto. Con carga la GPU baja el reloj si llega a su límite de potencia (en las laptops, siempre): el pico es un techo, no una promesa.
+
 # Repartir el trabajo {background-color="#0f3d26"}
 
 ## Cinco maneras de sumar dos vectores

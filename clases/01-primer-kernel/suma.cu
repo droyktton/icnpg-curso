@@ -106,7 +106,7 @@ int main(int argc, char** argv) {
 
     CUDA_CHECK(cudaGetDeviceProperties(&g_prop, 0));
     if (!g_csv)
-        printf("GPU: %s (%d SMs)   N = 2^%d = %d floats (%.0f MB por vector)\n\n", g_prop.name,
+        printf("GPU: %s (%d SMs)   N = 2^%d = %d floats (%.3g MB por vector)\n\n", g_prop.name,
                g_prop.multiProcessorCount, g_log2n, n, bytes / 1e6);
 
     // Memoria del host (la RAM de la CPU) y datos.
