@@ -60,4 +60,5 @@ estad = df.groupby("version", sort=False)["err_sigma"].agg(["mean", "max"])
 print("\n|pi_est - pi| en unidades de sigma (sobre todos los N y GPUs).")
 print("Si el generador es bueno: media ~0.8 y casi nunca más de 3.")
 print(estad.round(2).to_string())
-plt.show()
+if plt.get_backend().lower() != "agg":   # sin pantalla (cluster): solo guardar
+    plt.show()

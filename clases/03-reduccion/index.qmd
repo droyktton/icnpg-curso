@@ -345,6 +345,12 @@ python graficar.py resultados/*.csv
 
 [Scripts](https://github.com/droyktton/icnpg-curso/tree/main/clases/03-reduccion/cluster) · [Guía del cluster](../../cluster.qmd)
 
+## Un barrido real: RTX A4000 Laptop
+
+![](figuras/barrido_a4000_laptop.png){fig-align="center" height="450"}
+
+¿Por qué hay curvas **por encima del pico**? ¿Por qué la copia cae en $2^{19}$ y las reducciones en $2^{20}$, con 4 MB de caché L2? ¿Por qué Thrust tarda con $N$ chico?
+
 ## Herramientas de medición
 
 `nvprof` y `nvvp` están discontinuados y **no funcionan** en GPUs Ampere o más nuevas (RTX 30xx en adelante). Hoy:
@@ -380,6 +386,7 @@ $$(a + b) + c \neq a + (b + c) \quad \text{en punto flotante}$$
 
 . . .
 
+- **v0 también es una suma en serie**: todos los hilos acumulan en un único float. Con $N = 2^{26}$ se estanca en $2^{24}$ igual que la CPU (error relativo 0.5).
 - Con `atomicAdd` de floats el orden cambia entre corridas: el resultado **no es reproducible bit a bit**.
 - Remedios: acumular en `double`, suma compensada de Kahan, o una reducción de orden fijo.
 

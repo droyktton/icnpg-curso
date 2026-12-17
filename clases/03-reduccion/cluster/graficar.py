@@ -18,6 +18,8 @@ PICO = {
     "NVIDIA GeForce RTX 3080 Ti": 912,
     "NVIDIA GeForce GTX 1080 Ti": 484,
     "NVIDIA GeForce GTX TITAN X": 336,
+    "NVIDIA RTX A4000": 448,
+    "NVIDIA RTX A4000 Laptop GPU": 352,   # 256 bits x 11 Gbps (reloj de memoria de nvidia-smi)
     "NVIDIA L4": 300,
     "NVIDIA A100-SXM4-40GB": 1555,
 }
@@ -58,4 +60,5 @@ print(f"\nGB/s en el N más grande medido:\n{tabla.round(1).to_string()}")
 for gpu in gpus:
     if gpu in PICO:
         print(f"\n% del pico teórico en {gpu}:\n{(100 * tabla[gpu] / PICO[gpu]).round(0).to_string()}")
-plt.show()
+if plt.get_backend().lower() != "agg":   # sin pantalla (cluster): solo guardar
+    plt.show()
