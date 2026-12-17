@@ -199,7 +199,7 @@ En Colab: [abrir el notebook](https://colab.research.google.com/github/droyktton
 
 - **API de host**: 16 bytes por punto por la memoria. Con el pico de la clase 3, ¿cuántos puntos por segundo como máximo?
 - **XORWOW con init en el kernel**: el salto a la subsecuencia domina. ¿Cuánto cambia si se guarda el estado?
-- **Philox**: más cuentas por número, pero init casi gratis y 4 números por llamada.
+- **Philox**: más cuentas por número, pero init casi gratis y 4 números por llamada. ¿Le gana a XORWOW con estado guardado? Con $N$ chico, ¿qué piso de tiempo pone leer y escribir 48 B de estado por hilo?
 - **Estadística**: $|\hat\pi-\pi|/\sigma$ tiene que ser de orden 1, con **todos** los generadores. Si da 10, hay un bug.
 
 . . .
