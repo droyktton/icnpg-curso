@@ -1,0 +1,378 @@
+---
+title: "GPUs y el primer kernel"
+subtitle: "De la suma de vectores a la moraleja de las copias"
+author: "ICNPG 2027 · Clase 1"
+lang: es
+format:
+  revealjs:
+    theme: [default, ../../estilo/icnpg.scss]
+    slide-number: true
+    hash-type: number
+    code-copy: true
+    code-line-numbers: false
+    highlight-style: github
+    footer: "ICNPG 2027 · Introducción al Cálculo Numérico en Procesadores Gráficos"
+    transition: none
+    width: 1280
+    height: 720
+---
+
+## El curso
+
+- **64 horas**, teoría y práctica en cada clase: slides, código y un notebook de Colab.
+- Programación paralela en GPUs con el modelo de **CUDA**, para física e ingeniería: aleatorios y Monte Carlo, ecuaciones diferenciales, álgebra lineal, FFT.
+- Dos lugares para correr:
+  - **Google Colab** (GPU T4), para explorar;
+  - el **cluster de GPUs**, para medir en serio. Aprender a usarlo es parte del curso.
+- Evaluación: informes de performance, ejercicios y un **proyecto final** con un problema propio.
+
+. . .
+
+Material: [droyktton.github.io/icnpg-curso](https://droyktton.github.io/icnpg-curso/)
+
+# ¿Por qué GPUs? {background-color="#0f3d26"}
+
+## El programa secuencial dejó de acelerarse
+
+- Durante décadas, cada procesador nuevo tenía un **reloj más rápido**: el mismo programa corría más rápido sin tocarlo.
+- Hacia 2005 el reloj se estancó en unos GHz: más frecuencia es más **potencia disipada** ($P \propto f V^2$).
+- Los transistores siguen achicándose (ley de Moore), pero ahora se usan para poner **más núcleos**.
+
+. . .
+
+Hoy la performance viene del **paralelismo**. Un programa serial usa una fracción cada vez más chica de la máquina.
+
+## CPU y GPU: dos diseños
+
+:::: {.columns}
+::: {.column width="50%"}
+**CPU: latencia**
+
+- Pocos núcleos (4–64) grandes y rápidos
+- Cachés enormes, predicción de saltos, ejecución fuera de orden
+- Termina **una** tarea lo antes posible
+:::
+::: {.column width="50%"}
+**GPU: throughput**
+
+- Miles de núcleos simples, agrupados en *multiprocesadores* (SM)
+- Poca caché por núcleo
+- Termina **muchas** tareas por segundo
+:::
+::::
+
+. . .
+
+Una RTX 3080 tiene 68 SMs con 128 núcleos cada uno (8704 en total) y admite **más de 100 000 hilos activos** a la vez. ¿Para qué tantos hilos si hay "solo" 8704 núcleos?
+
+## Esconder la latencia
+
+Leer de la memoria de la GPU tarda **cientos de ciclos**. Mientras un grupo de hilos espera su dato, el SM ejecuta otro que ya lo tiene.
+
+. . .
+
+- La CPU esconde la latencia con **cachés**.
+- La GPU la esconde con **paralelismo**: siempre hay otro grupo de hilos listo.
+
+. . .
+
+Consecuencia práctica: hay que lanzar **muchos más hilos que núcleos**. Con pocos hilos, la GPU espera de brazos cruzados.
+
+## Computación heterogénea
+
+![](figuras/heterogenea.svg){fig-align="center" height="300"}
+
+- La **CPU** (*host*) dirige: lee datos, decide, lanza trabajo.
+- La **GPU** (*device*) hace la cuenta masiva: un **kernel** ejecutado por miles de hilos.
+- Cada una tiene **su propia memoria**, conectadas por el bus PCIe.
+
+# CUDA {background-color="#0f3d26"}
+
+## El modelo de programación
+
+CUDA (2007) es C++ con unas pocas extensiones:
+
+- `__global__`: una función que corre en la GPU y se llama desde la CPU (un **kernel**).
+- `kernel<<<bloques, hilos>>>(args)`: se lanza una **grilla** de bloques de hilos.
+- Cada hilo conoce su posición: `threadIdx`, `blockIdx`, `blockDim`, `gridDim`.
+
+. . .
+
+**Todos los hilos ejecutan el mismo código** sobre datos distintos. El trabajo de quien programa es **mapear hilos a datos**.
+
+## Hilos, bloques, grilla
+
+![](figuras/grilla.svg){fig-align="center" height="300"}
+
+- Un **bloque** (hasta 1024 hilos) corre entero en un SM; sus hilos pueden cooperar.
+- Los bloques son **independientes**: se reparten entre los SMs en cualquier orden.
+- Por eso el mismo programa **escala** solo en una GPU con más SMs.
+
+## El primer kernel
+
+$$c_i = a_i + b_i, \qquad i = 0, \dots, N-1$$
+
+``` cpp
+__global__ void suma(const float* a, const float* b, float* c, int n) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;   // índice global del hilo
+    if (i < n)                                       // sobran hilos en el último bloque
+        c[i] = a[i] + b[i];
+}
+
+int hilos = 256;
+int bloques = (n + hilos - 1) / hilos;               // redondeo hacia arriba
+suma<<<bloques, hilos>>>(d_a, d_b, d_c, n);
+```
+
+En serie sería un `for`. Acá el `for` **desaparece**: cada hilo hace una vuelta.
+
+## El esqueleto de todo programa CUDA
+
+``` cpp
+float *d_a, *d_b, *d_c;                                     // punteros a memoria de la GPU
+cudaMalloc(&d_a, bytes);  cudaMalloc(&d_b, bytes);  cudaMalloc(&d_c, bytes);
+
+cudaMemcpy(d_a, a, bytes, cudaMemcpyHostToDevice);          // CPU -> GPU
+cudaMemcpy(d_b, b, bytes, cudaMemcpyHostToDevice);
+
+suma<<<bloques, hilos>>>(d_a, d_b, d_c, n);                 // la cuenta
+
+cudaMemcpy(c, d_c, bytes, cudaMemcpyDeviceToHost);          // GPU -> CPU
+cudaFree(d_a);  cudaFree(d_b);  cudaFree(d_c);
+```
+
+1. Reservar memoria en la GPU. 2. Copiar los datos. 3. Lanzar el kernel. 4. Traer el resultado. 5. Liberar.
+
+Un puntero de la GPU **no se puede leer desde la CPU**, ni al revés.
+
+## Compilar
+
+``` bash
+nvcc -O3 -arch=native suma.cu -o suma     # para la GPU de esta máquina
+nvcc -O3 -arch=sm_75  suma.cu -o suma     # T4 de Colab
+nvcc -O3 -arch=sm_86  suma.cu -o suma     # RTX 30xx
+```
+
+- `nvcc` separa el código: el del host va al compilador de C++, el de los kernels al de la GPU.
+- `-arch` elige la **capacidad de cómputo** (generación de la GPU). Si no coincide con la GPU, el kernel **no corre** y, sin chequeo de errores, nadie avisa.
+
+## Los errores son silenciosos
+
+Un kernel que no se pudo lanzar **no avisa**: el programa sigue y el resultado es basura.
+
+``` cpp
+suma<<<1, 2048>>>(d_a, d_b, d_c, n);      // más de 1024 hilos por bloque: no corre
+```
+
+. . .
+
+Siempre chequear:
+
+``` cpp
+#define CUDA_CHECK(call) do { cudaError_t e = (call); if (e != cudaSuccess) {      \
+    fprintf(stderr, "CUDA error: %s (%s:%d)\n", cudaGetErrorString(e), __FILE__, __LINE__); \
+    exit(1); } } while (0)
+
+CUDA_CHECK(cudaMalloc(&d_a, bytes));
+suma<<<bloques, hilos>>>(d_a, d_b, d_c, n);
+CUDA_CHECK(cudaGetLastError());           // ¿se lanzó?
+CUDA_CHECK(cudaDeviceSynchronize());      // ¿terminó bien?
+```
+
+Y para errores de acceso a memoria: `compute-sanitizer ./suma`.
+
+## El lanzamiento es asincrónico
+
+`kernel<<<...>>>` **vuelve enseguida**: la CPU sigue mientras la GPU trabaja.
+
+- `cudaMemcpy` y `cudaDeviceSynchronize` **esperan** a que termine.
+- Medir con un reloj de la CPU sin sincronizar mide... **el lanzamiento**.
+
+. . .
+
+Para medir en la GPU, **eventos**:
+
+``` cpp
+cudaEvent_t t0, t1;
+cudaEventCreate(&t0);  cudaEventCreate(&t1);
+cudaEventRecord(t0);
+suma<<<bloques, hilos>>>(d_a, d_b, d_c, n);
+cudaEventRecord(t1);
+cudaEventSynchronize(t1);                 // esperar a que la GPU llegue a t1
+float ms;  cudaEventElapsedTime(&ms, t0, t1);
+```
+
+## ¿Qué GPU tengo?
+
+``` bash
+nvidia-smi                 # GPUs, memoria en uso, procesos
+./propiedades              # lo que ve CUDA: SMs, límites, picos teóricos
+```
+
+[`propiedades.cu`](propiedades.cu) usa `cudaGetDeviceProperties` y calcula los dos **techos** de cada GPU:
+
+$$B_\text{pico} = 2 \times f_\text{mem} \times \frac{\text{ancho del bus}}{8}, \qquad
+F_\text{pico} = 2 \times \text{núcleos} \times f_\text{SM}$$
+
+| GPU | SMs | $B_\text{pico}$ | $F_\text{pico}$ FP32 |
+|---|---|---|---|
+| Tesla T4 (Colab) | 40 | 320 GB/s | 8.1 TFLOP/s |
+| RTX 3080 (cluster) | 68 | 760 GB/s | 30 TFLOP/s |
+
+# Repartir el trabajo {background-color="#0f3d26"}
+
+## Cinco maneras de sumar dos vectores
+
+| Versión | Lanzamiento | Hilos en total |
+|---|---|---|
+| 1 hilo | `<<<1, 1>>>` | 1 |
+| 1 bloque | `<<<1, 1024>>>` | 1024 |
+| $N$ bloques de 1 hilo | `<<<N, 1>>>` | $N$ |
+| bloques de 32 | `<<<N/32, 32>>>` | $N$ |
+| bloques de 256 | `<<<N/256, 256>>>` | $N$ |
+
+Las cinco dan el mismo resultado. [`suma.cu`](suma.cu) las mide todas, junto con la CPU.
+
+. . .
+
+**Antes de correr**: ¿cuál esperan que sea la más rápida? ¿Por qué $N$ bloques de 1 hilo debería ser peor que $N/32$ bloques de 32?
+
+## Warps
+
+El SM no ejecuta hilos sueltos: los agrupa de a **32**, en un **warp**, que ejecuta la misma instrucción a la vez.
+
+- Un bloque de 1 hilo ocupa un warp entero: **31 de 32 lugares vacíos**.
+- Un SM aloja un número máximo de bloques (16 a 32): con bloques de 1 hilo, **muy pocos hilos activos** para esconder la latencia.
+- Un solo bloque usa **un solo SM** de los 40 u 80.
+
+. . .
+
+Regla práctica: bloques de **128 a 512 hilos**, múltiplo de 32, y **muchos** bloques.
+
+## ¿Cuánto debería tardar?
+
+Sumar vectores hace 1 suma cada 12 bytes (leer $a_i$ y $b_i$, escribir $c_i$): está **limitada por la memoria**. El techo es
+
+$$t_\text{mín} = \frac{12N \text{ bytes}}{B_\text{pico}}, \qquad
+B_\text{ef} = \frac{12N}{t}$$
+
+Con $N = 2^{26}$ en la T4: $805 \text{ MB} / 320 \text{ GB/s} \approx 2.5$ ms.
+
+La referencia práctica: `cudaMemcpy` de GPU a GPU, que no calcula nada.
+
+# Medir {background-color="#0f3d26"}
+
+## Manos a la obra: completen la tabla
+
+``` bash
+nvcc -O3 -arch=native suma.cu -o suma
+./suma          # N = 2^26
+./suma 20       # N = 2^20
+```
+
+| Versión | ms | GB/s | % del pico | vs. CPU |
+|---|---|---|---|---|
+| CPU (1 núcleo) | | | | 1× |
+| 1 hilo ($N = 2^{20}$) | | | | |
+| 1 bloque de 1024 | | | | |
+| $N$ bloques de 1 hilo | | | | |
+| bloques de 32 / 256 | | | | |
+| con copias (paginable / pinned) | | | | |
+
+En Colab: [abrir el notebook](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/01-primer-kernel/suma.ipynb).
+
+## La moraleja de las copias
+
+El kernel puede ser **cien veces** más rápido que la CPU... y el programa entero, **más lento**.
+
+- PCIe: unos 12–25 GB/s. La memoria de la GPU: 300–1000 GB/s.
+- Sumar vectores hace **una** operación por cada dato que cruza el bus.
+
+. . .
+
+- Copiar a la GPU **una vez** y hacer **mucho** trabajo allá: los datos viven en la GPU.
+- La memoria **pinned** (`cudaMallocHost`) copia más rápido: la GPU la lee sin pasar por un buffer intermedio.
+- Ley de Amdahl: si una fracción $s$ del programa no se acelera, la ganancia nunca supera $1/s$.
+
+## Qué mirar
+
+- **1 hilo**: ¿cuántas veces más lento que la CPU? ¿Por qué?
+- **1 bloque**: ¿qué fracción de la GPU usa?
+- **$N$ bloques de 1 hilo**: el mismo número de hilos que la versión de 32, ¿por qué es tanto peor?
+- **Bloques de 256**: ¿llega cerca de la copia D2D? ¿Qué % del pico?
+- **$N$ chico** ($2^{14}$): ¿cuánto tarda un kernel que casi no hace nada? Ese es el **costo de lanzamiento**.
+- **Con copias**: ¿qué fracción del tiempo es la cuenta?
+
+## Medición en serio: del Colab al cluster
+
+``` bash
+cd clases/01-primer-kernel/cluster
+qsub job_sge.sh                     # o: sbatch job_slurm.sh
+python graficar.py resultados/*.csv
+```
+
+- `barrido.sh` compila para la GPU asignada, barre $N = 2^{12} \dots 2^{28}$ y anota el entorno.
+- `graficar.py` dibuja GB/s vs $N$, una curva por versión, e imprime el % del pico.
+- La [guía del cluster](../../cluster.qmd) explica cómo entrar, compilar y mandar trabajos.
+
+Esta es la rutina de todo el curso: **explorar en Colab, medir en el cluster, informar**.
+
+# Desde Python {background-color="#0f3d26"}
+
+## CuPy: NumPy en la GPU
+
+``` python
+import cupy as cp
+a = cp.random.random(1 << 26, dtype=cp.float32)    # vive en la GPU
+b = cp.random.random(1 << 26, dtype=cp.float32)
+c = a + b                                          # un kernel como el nuestro
+```
+
+Y el mismo kernel de C++, escrito como texto:
+
+``` python
+suma = cp.RawKernel(r'''
+extern "C" __global__ void suma(const float* a, const float* b, float* c, int n) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) c[i] = a[i] + b[i];
+}''', "suma")
+suma(((n + 255) // 256,), (256,), (a, b, c, cp.int32(n)))
+```
+
+Lo que aprendan de CUDA se aplica **igual** desde Python.
+
+## Memoria unificada
+
+``` cpp
+float* a;
+cudaMallocManaged(&a, bytes);     // un puntero que sirve en la CPU y en la GPU
+```
+
+- Sin `cudaMemcpy` explícitos: el sistema mueve las páginas cuando se las usa.
+- Cómodo para empezar, pero cada fallo de página cuesta. Para medir, conviene `cudaMemPrefetchAsync` o la memoria explícita.
+
+En este curso usamos memoria explícita: obliga a **pensar dónde están los datos**.
+
+## Para llevarse
+
+1. La performance hoy viene del **paralelismo**; la GPU apuesta todo al throughput.
+2. Kernel = el cuerpo de un `for`; **grilla de bloques de hilos** = las vueltas.
+3. Esqueleto: `cudaMalloc`, `cudaMemcpy`, kernel, `cudaMemcpy`, `cudaFree`. **Chequear errores** siempre.
+4. Muchos hilos, bloques de 128–512: así se esconde la latencia.
+5. Medir contra un **techo**: $B_\text{pico}$ o $F_\text{pico}$. Y contar las **copias**.
+
+## Tarea
+
+1. **Informe de performance** (para la próxima clase): barrido de `suma.cu` en Colab y en una GPU del cluster, con la [plantilla](https://github.com/droyktton/icnpg-curso/blob/main/plantillas/informe_performance.md). ¿Qué versión llega al techo? ¿Desde qué $N$?
+2. **Tamaño de bloque**: medir `suma` con 32, 64, ..., 1024 hilos por bloque. ¿Hay diferencia por encima de 128?
+3. **SAXPY** $y \leftarrow \alpha x + y$ en `float` y en `double`. ¿Cambian los GB/s? ¿Y el tiempo?
+4. **Memoria unificada**: reescribir `suma` con `cudaMallocManaged`. Medir la primera llamada y las siguientes.
+
+## Referencias
+
+- Hwu, Kirk y El Hajj, *Programming Massively Parallel Processors*, 4ª ed. (2022), capítulos 1 a 3.
+- R. Ansorge, *Programming in Parallel with CUDA* (Cambridge, 2022), capítulo 1.
+- M. Harris, [*An Even Easier Introduction to CUDA*](https://developer.nvidia.com/blog/even-easier-introduction-cuda/) (blog de NVIDIA).
+- [CUDA C++ Programming Guide](https://docs.nvidia.com/cuda/cuda-c-programming-guide/): modelo de programación y jerarquía de hilos.
+- GPU MODE, [Lecture 2](https://github.com/gpu-mode/lectures): repaso de los capítulos 1 a 3 de PMPP (video).
+- [CuPy](https://docs.cupy.dev/en/stable/user_guide/kernel.html): `RawKernel` y kernels definidos por el usuario.

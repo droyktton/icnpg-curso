@@ -1,0 +1,332 @@
+---
+title: "Grillas 2D y memoria compartida"
+subtitle: "Multiplicar matrices: de un kernel ingenuo a cuBLAS"
+author: "ICNPG 2027 · Clase 2"
+lang: es
+format:
+  revealjs:
+    theme: [default, ../../estilo/icnpg.scss]
+    slide-number: true
+    hash-type: number
+    code-copy: true
+    code-line-numbers: false
+    highlight-style: github
+    footer: "ICNPG 2027 · Introducción al Cálculo Numérico en Procesadores Gráficos"
+    transition: none
+    width: 1280
+    height: 720
+---
+
+## Repaso de la clase 1
+
+- Un **kernel** es el cuerpo de un `for`; una **grilla de bloques de hilos** son las vueltas.
+- Muchos hilos (bloques de 128–512, múltiplos de 32) para **esconder la latencia**.
+- La suma de vectores está **limitada por la memoria**: el techo es $B_\text{pico}$.
+- Las copias por PCIe pueden comerse toda la ganancia.
+
+. . .
+
+Hoy: un problema que **reusa** cada dato muchas veces. Ahí la GPU puede acercarse a su pico de **cómputo**.
+
+## Multiplicar matrices
+
+$$C_{ij} = \sum_{k=0}^{N-1} A_{ik} B_{kj}, \qquad i, j = 0, \dots, N-1$$
+
+Está en todos lados: álgebra lineal, métodos espectrales, redes neuronales (casi todo el cómputo de una red es esto).
+
+| | Suma de vectores | Producto de matrices |
+|---|---|---|
+| datos | $3N$ | $3N^2$ |
+| operaciones | $N$ | $2N^3$ |
+| operaciones por dato | $1/3$ | $\sim 2N/3$ |
+
+Cada elemento de $A$ y de $B$ se usa **$N$ veces**: hay **reuso de datos**.
+
+## Intensidad aritmética y roofline
+
+$$I = \frac{\text{operaciones}}{\text{bytes leídos de memoria}}, \qquad
+P \le \min\left(F_\text{pico},\; I \times B_\text{pico}\right)$$
+
+- Con $I$ chica manda la memoria; con $I$ grande, el cómputo.
+- En la T4 el quiebre está en $8141 / 320 \approx 25$ flop/byte.
+
+. . .
+
+El producto de matrices **podría** tener $I \sim N/6$, enorme. Pero eso depende de **cuántas veces** cada kernel vuelve a leer cada dato de la memoria global.
+
+## Matrices en memoria
+
+C y C++ guardan una matriz **por filas** (*row-major*): el elemento $(i, j)$ de una matriz $N \times N$ está en
+
+``` cpp
+M[i * n + j]
+```
+
+Los elementos de una **fila** son contiguos; los de una **columna** están separados por $N$ floats.
+
+. . .
+
+En la CPU, el orden de los lazos importa:
+
+``` cpp
+for (int i = 0; i < n; i++)            // i-k-j: el lazo interno recorre filas de B y de C
+    for (int k = 0; k < n; k++) {
+        float a = A[i * n + k];
+        for (int j = 0; j < n; j++) C[i * n + j] += a * B[k * n + j];
+    }
+```
+
+# Grillas 2D {background-color="#0f3d26"}
+
+## Un hilo por elemento de C
+
+Bloques y grillas pueden ser de 2 (o 3) dimensiones, con `dim3`:
+
+``` cpp
+dim3 bloque(16, 16);                                   // 256 hilos
+dim3 grilla((n + 15) / 16, (n + 15) / 16);
+mm_ingenua<<<grilla, bloque>>>(d_A, d_B, d_C, n);
+```
+
+``` cpp
+__global__ void mm_ingenua(const float* A, const float* B, float* C, int n) {
+    int j = blockIdx.x * blockDim.x + threadIdx.x;     // columna
+    int i = blockIdx.y * blockDim.y + threadIdx.y;     // fila
+    if (i < n && j < n) {
+        float s = 0.0f;
+        for (int k = 0; k < n; k++) s += A[i * n + k] * B[k * n + j];
+        C[i * n + j] = s;
+    }
+}
+```
+
+Cada hilo hace un producto escalar de longitud $N$.
+
+## ¿x a lo largo de i o de j?
+
+Los 32 hilos de un warp tienen `threadIdx.x` consecutivos. Si `x` recorre las **filas**:
+
+``` cpp
+int i = blockIdx.x * blockDim.x + threadIdx.x;      // fila   <- x
+int j = blockIdx.y * blockDim.y + threadIdx.y;      // columna
+```
+
+. . .
+
+En cada paso `k`, los 32 hilos de un warp leen:
+
+| | `x` → fila $i$ | `x` → columna $j$ |
+|---|---|---|
+| `A[i*n + k]` | direcciones separadas por $N$ | la misma dirección (*broadcast*) |
+| `B[k*n + j]` | la misma dirección | floats **contiguos** |
+| `C[i*n + j]` (escritura) | direcciones separadas por $N$ | floats contiguos |
+
+(Con bloques de $16 \times 16$, un warp son dos filas de 16 hilos.)
+
+## Accesos coalescentes
+
+La memoria de la GPU se lee de a **segmentos de 32 bytes**. Cuando los hilos de un warp piden direcciones contiguas, el hardware las **junta** en pocas transacciones.
+
+- Contiguas: 32 floats = 128 bytes = **4 segmentos**.
+- Separadas por $N$: **32 segmentos** para usar 4 bytes de cada uno.
+
+. . .
+
+Regla: **`threadIdx.x` debe recorrer el índice que es contiguo en memoria.** Es lo mismo que el orden de los lazos en la CPU, pero entre hilos.
+
+[`matmul.cu`](matmul.cu) mide las dos versiones: el mismo cálculo, solo cambia qué hilo hace qué elemento.
+
+# Memoria compartida {background-color="#0f3d26"}
+
+## La jerarquía de memoria
+
+| Memoria | Dónde | Quién la ve | Tamaño | Latencia |
+|---|---|---|---|---|
+| registros | SM | un hilo | ~255 por hilo | 1 ciclo |
+| **compartida** (`__shared__`) | SM | un bloque | 48 KB por bloque | ~30 ciclos |
+| caché L2 | chip | todos | 4–6 MB (más en las nuevas) | ~200 ciclos |
+| global | placa | todos (y la CPU) | 8–80 GB | ~500 ciclos |
+
+. . .
+
+La memoria compartida es un **caché manejado a mano**: los hilos de un bloque la llenan juntos y la usan muchas veces.
+
+## Tiles
+
+![](figuras/tiles.svg){fig-align="center" height="330"}
+
+Cada bloque calcula un tile de $16 \times 16$ de C. Recorre la franja de A y la de B **de a un tile**: lo copia a compartida y cada hilo lo usa 16 veces. Las lecturas de memoria global bajan **16 veces**.
+
+## El kernel con tiles
+
+``` cpp
+__global__ void mm_shared(const float* A, const float* B, float* C, int n) {
+    __shared__ float As[TILE][TILE];
+    __shared__ float Bs[TILE][TILE];
+    int tx = threadIdx.x, ty = threadIdx.y;
+    int j = blockIdx.x * TILE + tx, i = blockIdx.y * TILE + ty;
+    float s = 0.0f;
+    for (int t = 0; t < n; t += TILE) {
+        As[ty][tx] = A[i * n + t + tx];          // cada hilo trae un elemento de A...
+        Bs[ty][tx] = B[(t + ty) * n + j];        // ...y uno de B
+        __syncthreads();                         // el tile está completo
+        for (int k = 0; k < TILE; k++) s += As[ty][k] * Bs[k][tx];
+        __syncthreads();                         // todos terminaron de usarlo
+    }
+    C[i * n + j] = s;
+}
+```
+
+(En `matmul.cu` hay además chequeos de borde, para $N$ que no es múltiplo de 16.)
+
+## `__syncthreads()`
+
+Una **barrera** para todos los hilos del bloque: nadie sigue hasta que todos llegaron.
+
+- El primero: no usar el tile antes de que **todos** lo hayan cargado.
+- El segundo: no pisar el tile mientras **alguien** todavía lo está usando.
+
+. . .
+
+Sin barreras el resultado es **a veces** correcto: una *carrera*. Las detecta
+
+``` bash
+compute-sanitizer --tool racecheck ./matmul 8
+```
+
+Nunca poner `__syncthreads()` dentro de un `if` que no todos los hilos del bloque cumplen: el programa se cuelga.
+
+# Bibliotecas {background-color="#0f3d26"}
+
+## cuBLAS
+
+El estándar BLAS (1979) en la GPU. Para $C = \alpha A B + \beta C$: `cublasSgemm`.
+
+``` cpp
+cublasHandle_t h;
+cublasCreate(&h);
+const float uno = 1.0f, cero = 0.0f;
+// cuBLAS usa matrices por columnas (Fortran). Nuestra A por filas es, para cuBLAS, A^T.
+// Como C^T = B^T A^T, pidiendo "B por A" sale C por filas:
+cublasSgemm(h, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &uno, d_B, n, d_A, n, &cero, d_C, n);
+cublasDestroy(h);
+```
+
+Compilar con `-lcublas`. Los datos ya tienen que estar en la GPU.
+
+. . .
+
+Debajo hay tiles en compartida, tiles en **registros**, accesos vectorizados, copias asincrónicas... y un kernel distinto elegido para cada GPU y cada tamaño.
+
+## Tensor Cores y TF32
+
+Desde Volta (2017), las GPUs tienen **Tensor Cores**: unidades que multiplican pequeñas matrices en una sola instrucción. En Ampere (RTX 30xx) aceptan **TF32**: floats con 10 bits de mantisa en lugar de 23.
+
+``` cpp
+cublasSetMathMode(h, CUBLAS_TF32_TENSOR_OP_MATH);
+```
+
+- Mucho más rápido... con un error relativo de $\sim 10^{-3}$ en lugar de $\sim 10^{-6}$.
+- PyTorch y TensorFlow lo usan **por defecto** en algunas operaciones.
+
+¿Alcanza esa precisión para su problema? Lo retomamos en la clase de precisión mixta.
+
+# Medir {background-color="#0f3d26"}
+
+## Manos a la obra: completen la tabla
+
+``` bash
+nvcc -O3 -arch=native matmul.cu -o matmul -lcublas
+./matmul          # N = 2048
+./matmul 10       # N = 1024, con la CPU
+```
+
+| Versión | ms | GFLOP/s | % del pico FP32 | vs. CPU |
+|---|---|---|---|---|
+| CPU i-k-j (1 núcleo, $N = 1024$) | | | | 1× |
+| ingenua (no coalescente) | | | | |
+| ingenua (coalescente) | | | | |
+| shared (tiles de 16) | | | | |
+| cuBLAS FP32 / TF32 | | | | |
+
+GFLOP/s $= 2N^3 / t$. En Colab: [abrir el notebook](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/02-matrices/matmul.ipynb).
+
+## Qué mirar
+
+- **Coalescente o no**: el mismo cálculo, ¿cuántas veces cambia el tiempo?
+- **Tiles**: ¿cuánto gana? ¿Por qué la ingenua coalescente no es tan mala como predice $I = 0.25$? (Pista: caché L1 y L2.)
+- **cuBLAS**: ¿qué % del pico FP32? ¿Cuánto le falta a nuestra versión con tiles?
+- **TF32**: ¿supera el pico FP32? ¿Cuánto crece el error?
+- **$N$ chico**: ¿desde qué $N$ conviene la GPU?
+- **`nsys profile --stats=true ./matmul`**: ¿cómo se llama el kernel que eligió cuBLAS?
+
+## Una comparación justa
+
+La CPU de `matmul.cu` usa **un núcleo** y un código simple. Una biblioteca optimizada (OpenBLAS, MKL) usa todos los núcleos, instrucciones vectoriales y tiles en caché: puede ser **100 veces** más rápida.
+
+. . .
+
+- Comparar GPU contra **la mejor** versión de CPU, no contra la peor.
+- Contar las **copias** si los datos empiezan en la CPU.
+- Aun así, para $N$ grande la GPU gana: el producto de matrices es el caso ideal.
+
+En el notebook: OpenBLAS en la CPU contra cuBLAS.
+
+## Medición en serio: del Colab al cluster
+
+``` bash
+cd clases/02-matrices/cluster
+qsub job_sge.sh                     # o: sbatch job_slurm.sh
+python graficar.py resultados/*.csv
+```
+
+- `barrido.sh` barre $N = 64 \dots 4096$ y compila con `-lcublas`.
+- `graficar.py` dibuja GFLOP/s vs $N$ con el pico FP32 de cada GPU e imprime el % del pico.
+
+Detalles: [guía del cluster](../../cluster.qmd) y [plantilla del informe](https://github.com/droyktton/icnpg-curso/blob/main/plantillas/informe_performance.md).
+
+# Desde Python {background-color="#0f3d26"}
+
+## Debajo del capó
+
+``` python
+import cupy as cp, torch
+C = cp.matmul(A, B)                  # CuPy   -> cuBLAS
+C = torch.mm(A, B)                   # PyTorch -> cuBLAS (o cuBLASLt)
+```
+
+``` bash
+nsys profile --stats=true python multmat_torch.py
+```
+
+Los kernels que aparecen (`...sgemm...`, `...gemm...`) son de **cuBLAS**: CUDA C++ altamente optimizado.
+
+. . .
+
+- NumPy, CuPy, PyTorch, JAX, Julia: todos llaman a las mismas bibliotecas.
+- Saber qué hay debajo explica **cuándo** son rápidos y cuándo no (operaciones chicas, muchas llamadas, copias).
+
+## Para llevarse
+
+1. Grillas de 2 o 3 dimensiones con `dim3`: un hilo por elemento del resultado.
+2. **Coalescencia**: `threadIdx.x` recorre el índice contiguo en memoria.
+3. **Intensidad aritmética** y roofline: ¿limita la memoria o el cómputo?
+4. **Memoria compartida** + `__syncthreads()`: reusar datos dentro de un bloque.
+5. Para álgebra lineal densa: **cuBLAS**. Escribir el kernel sirve para entender por qué es rápido.
+
+## Tarea
+
+1. **Informe de performance** (para la próxima clase): barrido de `matmul.cu` en Colab y en una GPU del cluster, con la [plantilla](https://github.com/droyktton/icnpg-curso/blob/main/plantillas/informe_performance.md).
+2. **Tiles de 32**: cambiar `TILE` a 32. ¿Mejora? ¿Cuántos bloques entran por SM?
+3. **Más trabajo por hilo**: que cada hilo calcule 2 o 4 elementos de C, reusando lo que leyó de compartida en registros. ¿Cuánto se acerca a cuBLAS?
+4. **Matriz por vector**: escribir $y = A x$. ¿Cuál es su intensidad aritmética? ¿La limita la memoria o el cómputo? Comparar con `cublasSgemv`.
+
+## Referencias
+
+- Hwu, Kirk y El Hajj, *Programming Massively Parallel Processors*, 4ª ed. (2022), capítulos 3 a 6: grillas multidimensionales, arquitectura, memoria y tiles.
+- R. Ansorge, *Programming in Parallel with CUDA* (Cambridge, 2022), capítulo 2.
+- [CUDA C++ Best Practices Guide](https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/): accesos coalescentes y memoria compartida.
+- [cuBLAS](https://docs.nvidia.com/cuda/cublas/): API, convención por columnas y modos de cálculo.
+- S. Williams, A. Waterman y D. Patterson, "Roofline: an insightful visual performance model for multicore architectures", *Commun. ACM* **52**, 65 (2009).
+- S. Boehm, [*How to optimize a CUDA matmul kernel for cuBLAS-like performance*](https://siboehm.com/articles/22/CUDA-MMM) (2022): las optimizaciones que siguen después de los tiles.
+- GPU MODE, [Lecture 4](https://github.com/gpu-mode/lectures): arquitectura y memoria (capítulos 4 y 5 de PMPP).
