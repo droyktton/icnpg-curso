@@ -281,7 +281,7 @@ sbatch job_slurm.sh                 # con SGE: qsub job_sge.sh
 python graficar.py resultados/*.csv
 ```
 
-**Solo desde el CAB** (no hay acceso desde afuera): lancen el job **en clase** y, antes de irse, copien `resultados/` a su máquina con `scp`.
+**Solo desde el CAB** (no hay acceso desde afuera): lancen el job **en los últimos 15–20 minutos de la clase** y, antes de irse, copien `resultados/` a su máquina con `scp`.
 
 - `barrido.sh` barre $N = 64 \dots 4096$ y compila con `-lcublas`.
 - `graficar.py` dibuja GFLOP/s vs $N$ con el pico FP32 de cada GPU e imprime el % del pico.

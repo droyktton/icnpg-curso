@@ -6,7 +6,7 @@ subtitle: "De Colab a una medición en serio"
 Cada clase tiene dos etapas:
 
 1. **Explorar en Colab**: el notebook de la clase corre en una T4 sin instalar nada.
-2. **Medir en el cluster**, en clase: el mismo código, con un barrido de tamaños, repeticiones y varias GPUs. Los scripts están en la carpeta `cluster/` de cada clase.
+2. **Medir en el cluster**, en los últimos 15–20 minutos de la clase: el mismo código, con un barrido de tamaños, repeticiones y varias GPUs. Los scripts están en la carpeta `cluster/` de cada clase.
 
 Colab alcanza para entender. Para concluir hace falta el cluster: la GPU es tuya mientras dura el job, hay varias generaciones para comparar y los jobs pueden durar horas.
 

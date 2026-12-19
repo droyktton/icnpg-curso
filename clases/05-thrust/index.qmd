@@ -351,7 +351,7 @@ sbatch job_slurm.sh                 # con SGE: qsub job_sge.sh
 python graficar.py resultados/*.csv
 ```
 
-**Solo desde el CAB** (no hay acceso desde afuera): lancen el job **en clase** y, antes de irse, copien `resultados/` a su máquina con `scp`.
+**Solo desde el CAB** (no hay acceso desde afuera): lancen el job **en los últimos 15–20 minutos de la clase** y, antes de irse, copien `resultados/` a su máquina con `scp`.
 
 - `barrido.sh` compila para la GPU asignada y barre $N = 2^{14} \dots 2^{27}$.
 - La versión OpenMP usa tantos hilos como `OMP_NUM_THREADS`: los scripts lo fijan con los núcleos que asigna el sistema de colas. Anótenlo en el informe.

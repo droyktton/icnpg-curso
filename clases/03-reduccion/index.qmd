@@ -343,7 +343,7 @@ sbatch job_slurm.sh                 # con SGE: qsub job_sge.sh
 python graficar.py resultados/*.csv
 ```
 
-**Solo desde el CAB** (no hay acceso desde afuera): lancen el job **en clase** y, antes de irse, copien `resultados/` a su máquina con `scp`.
+**Solo desde el CAB** (no hay acceso desde afuera): lancen el job **en los últimos 15–20 minutos de la clase** y, antes de irse, copien `resultados/` a su máquina con `scp`.
 
 [Scripts](https://github.com/droyktton/icnpg-curso/tree/main/clases/03-reduccion/cluster) · [Guía del cluster](../../cluster.qmd)
 

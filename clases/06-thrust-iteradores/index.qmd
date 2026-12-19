@@ -260,7 +260,7 @@ sbatch job_slurm.sh                 # con SGE: qsub job_sge.sh
 python graficar.py resultados/*.csv
 ```
 
-**Solo desde el CAB** (no hay acceso desde afuera): lancen el job **en clase** y, antes de irse, copien `resultados/` a su máquina con `scp`.
+**Solo desde el CAB** (no hay acceso desde afuera): lancen el job **en los últimos 15–20 minutos de la clase** y, antes de irse, copien `resultados/` a su máquina con `scp`.
 
 - `barrido.sh` barre $N = 2^{10} \dots 2^{24}$ poblaciones; la versión CPU, hasta $2^{22}$.
 - `graficar.py` dibuja Gpasos/s vs $N$ e imprime los GB/s y el % del pico de cada versión.
