@@ -277,7 +277,7 @@ En el notebook: OpenBLAS en la CPU contra cuBLAS.
 
 ``` bash
 cd clases/02-matrices/cluster
-qsub job_sge.sh                     # o: sbatch job_slurm.sh
+sbatch job_slurm.sh                 # con SGE: qsub job_sge.sh
 python graficar.py resultados/*.csv
 ```
 

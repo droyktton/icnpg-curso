@@ -66,26 +66,40 @@ pip install cupy-cuda12x   # la variante que corresponda a la versión de CUDA
 
 Las GeForce hacen doble precisión a 1/32 de la velocidad de simple; la K20Xm, a 1/3. Si el problema necesita `double`, esa diferencia importa más que la generación de la GPU.
 
-Para ver nodos y cargas: `qhost` (SGE) o `sinfo -N -o "%N %G"` (SLURM).
+Para ver nodos y cargas: `sinfo -N -o "%N %G"` (SLURM) o `qhost` (SGE).
 
 ## Trabajos en cola
 
-El sistema de colas es SGE o SLURM, según la configuración vigente (`which qsub sbatch` lo dice). Los comandos equivalentes:
+El cluster está migrando de SGE a **SLURM**. Por ahora funcionan los dos; usen SLURM, y SGE solo si hace falta mientras dure la transición. Cada clase trae los dos jobs: `job_slurm.sh` y `job_sge.sh`. Los comandos equivalentes:
 
-| Para… | SGE | SLURM |
+| Para… | SLURM | SGE |
 |---|---|---|
-| encolar | `qsub job.sh` | `sbatch job.sh` |
-| ver mis trabajos | `qstat` | `squeue -u $USER` |
-| cancelar | `qdel ID` | `scancel ID` |
-| ver uno terminado | `qacct -j ID` | `sacct -j ID` |
-| ver colas | `qstat -g c` | `sinfo` |
-| sesión interactiva con GPU | `qlogin -q gpushort -l gpu=1` (si está habilitado) | `srun --gres=gpu:1 --pty bash` |
-| elegir nodo | `-l h=compute-6-9` | `--nodelist=compute-6-9` |
-| array de trabajos | `-t 1-10` → `$SGE_TASK_ID` | `--array=1-10` → `$SLURM_ARRAY_TASK_ID` |
+| encolar | `sbatch job.sh` | `qsub job.sh` |
+| ver mis trabajos | `squeue -u $USER` | `qstat` |
+| cancelar | `scancel ID` | `qdel ID` |
+| ver uno terminado | `sacct -j ID` | `qacct -j ID` |
+| ver particiones / colas | `sinfo` | `qstat -g c` |
+| sesión interactiva con GPU | `srun --gres=gpu:1 --pty bash` | `qlogin -q gpushort -l gpu=1` (si está habilitado) |
+| elegir nodo | `--nodelist=compute-6-9` | `-l h=compute-6-9` |
+| array de trabajos | `--array=1-10` → `$SLURM_ARRAY_TASK_ID` | `-t 1-10` → `$SGE_TASK_ID` |
 
-Colas de GPU (verificar con `qstat -g c`, pueden cambiar): `gpu` (hasta 24 h) y `gpushort` (hasta 20 min, buena para probar en clase).
+Particiones (SLURM) o colas (SGE) de GPU: verificar con `sinfo` o `qstat -g c`, pueden cambiar. En SGE: `gpu` (hasta 24 h) y `gpushort` (hasta 20 min, buena para probar en clase).
 
-### Job de GPU, SGE
+### Job de GPU, SLURM
+
+``` bash
+#!/bin/bash
+#SBATCH --job-name=mi_job
+#SBATCH --partition=gpu
+#SBATCH --gres=gpu:1
+#SBATCH --mem=4G
+#SBATCH --time=01:00:00
+
+module load cuda
+./mi_programa                            # SLURM ya fija CUDA_VISIBLE_DEVICES
+```
+
+### Job de GPU, SGE (mientras dure)
 
 ``` bash
 #!/bin/bash
@@ -103,20 +117,6 @@ export CUDA_VISIBLE_DEVICES=$SGE_GPU     # el programa ve solo su GPU, como disp
 ./mi_programa
 ```
 
-### Job de GPU, SLURM
-
-``` bash
-#!/bin/bash
-#SBATCH --job-name=mi_job
-#SBATCH --partition=gpu
-#SBATCH --gres=gpu:1
-#SBATCH --mem=4G
-#SBATCH --time=01:00:00
-
-module load cuda
-./mi_programa                            # SLURM ya fija CUDA_VISIBLE_DEVICES
-```
-
 En ambos casos el programa usa el dispositivo 0: **no hace falta `cudaSetDevice`** con un número fijo.
 
 ### Muchas corridas: arrays de trabajos
@@ -124,21 +124,23 @@ En ambos casos el programa usa el dispositivo 0: **no hace falta `cudaSetDevice`
 Un barrido de parámetros (temperaturas, tamaños, semillas) es un array: cada tarea toma una GPU libre y corre de forma independiente. Es la forma más simple y eficiente de usar varias GPUs sin MPI.
 
 ``` bash
-#$ -t 1-16                                   # SGE
-T=$(sed -n "${SGE_TASK_ID}p" temperaturas.txt)
+#SBATCH --array=1-16                         # SLURM
+T=$(sed -n "${SLURM_ARRAY_TASK_ID}p" temperaturas.txt)
 ./ising $T > ising_T${T}.dat
 ```
+
+Con SGE: `#$ -t 1-16` y `$SGE_TASK_ID`.
 
 ### Comparar con la CPU: hilos de OpenMP
 
 Algunas clases (Thrust) miden también la versión en CPU con OpenMP. Esa versión usa tantos hilos como diga `OMP_NUM_THREADS`, y lo justo es que coincida con los núcleos que el sistema de colas **asignó** al trabajo, no con todos los del nodo:
 
 ``` bash
-export OMP_NUM_THREADS=${NSLOTS:-1}                 # SGE: núcleos pedidos con -pe (consultar el nombre)
 export OMP_NUM_THREADS=${SLURM_CPUS_PER_TASK:-1}    # SLURM: con #SBATCH --cpus-per-task=4
+export OMP_NUM_THREADS=${NSLOTS:-1}                 # SGE: núcleos pedidos con -pe (consultar el nombre)
 ```
 
-Los `job_sge.sh` y `job_slurm.sh` de esas clases ya lo hacen. Anoten el número de hilos en el informe.
+Los `job_slurm.sh` y `job_sge.sh` de esas clases ya lo hacen. Anoten el número de hilos en el informe.
 
 ## Medir en serio
 

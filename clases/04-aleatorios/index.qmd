@@ -210,7 +210,7 @@ Moraleja: generar los números **donde se usan** (fusión) gana siempre que la c
 
 ``` bash
 cd clases/04-aleatorios/cluster
-qsub job_sge.sh                     # o: sbatch job_slurm.sh
+sbatch job_slurm.sh                 # con SGE: qsub job_sge.sh
 python graficar.py resultados/*.csv
 ```
 

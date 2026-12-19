@@ -347,7 +347,7 @@ Moraleja: con bibliotecas se programa **rápido**, pero el rendimiento depende d
 
 ``` bash
 cd clases/05-thrust/cluster
-qsub job_sge.sh                     # o: sbatch job_slurm.sh
+sbatch job_slurm.sh                 # con SGE: qsub job_sge.sh
 python graficar.py resultados/*.csv
 ```
 
