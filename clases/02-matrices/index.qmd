@@ -281,6 +281,8 @@ sbatch job_slurm.sh                 # con SGE: qsub job_sge.sh
 python graficar.py resultados/*.csv
 ```
 
+**Solo desde el CAB** (no hay acceso desde afuera): lancen el job **en clase** y, antes de irse, copien `resultados/` a su máquina con `scp`.
+
 - `barrido.sh` barre $N = 64 \dots 4096$ y compila con `-lcublas`.
 - `graficar.py` dibuja GFLOP/s vs $N$ con el pico FP32 de cada GPU e imprime el % del pico.
 
@@ -317,7 +319,7 @@ Los kernels que aparecen (`...sgemm...`, `...gemm...`) son de **cuBLAS**: CUDA C
 
 ## Tarea
 
-1. **Informe de performance** (para la próxima clase): barrido de `matmul.cu` en Colab y en una GPU del cluster, con la [plantilla](https://github.com/droyktton/icnpg-curso/blob/main/plantillas/informe_performance.md).
+1. **Informe de performance** (se mide en clase, se escribe en casa, se discute la clase siguiente): barrido de `matmul.cu` en Colab y en una GPU del cluster, con la [plantilla](https://github.com/droyktton/icnpg-curso/blob/main/plantillas/informe_performance.md).
 2. **Tiles de 32**: cambiar `TILE` a 32. ¿Mejora? ¿Cuántos bloques entran por SM?
 3. **Más trabajo por hilo**: que cada hilo calcule 2 o 4 elementos de C, reusando lo que leyó de compartida en registros. ¿Cuánto se acerca a cuBLAS?
 4. **Matriz por vector**: escribir $y = A x$. ¿Cuál es su intensidad aritmética? ¿La limita la memoria o el cómputo? Comparar con `cublasSgemv`.

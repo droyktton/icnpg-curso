@@ -5,6 +5,8 @@
 > Entrega para la clase siguiente. Extensión: 1 página más el gráfico.
 > Se mide con el `barrido.sh` de la carpeta `cluster/` de la clase, en Colab (T4) y en
 > al menos una GPU del cluster.
+> El cluster solo se accede desde el CAB: el barrido se corre en clase (o en el instituto) y,
+> antes de irse, se copian a la propia máquina los `.csv` y `.txt` de `resultados/`.
 
 ## 1. Qué se midió
 

@@ -260,6 +260,8 @@ sbatch job_slurm.sh                 # con SGE: qsub job_sge.sh
 python graficar.py resultados/*.csv
 ```
 
+**Solo desde el CAB** (no hay acceso desde afuera): lancen el job **en clase** y, antes de irse, copien `resultados/` a su máquina con `scp`.
+
 - `barrido.sh` barre $N = 2^{10} \dots 2^{24}$ poblaciones; la versión CPU, hasta $2^{22}$.
 - `graficar.py` dibuja Gpasos/s vs $N$ e imprime los GB/s y el % del pico de cada versión.
 - Anoten en el informe cuántos hilos de CPU usó OpenMP (`OMP_NUM_THREADS`).
@@ -294,7 +296,7 @@ Con un `for` dentro del código del kernel, el mismo `ElementwiseKernel` integra
 
 ## Tarea
 
-1. **Informe de performance** (para la próxima clase): barrido de `sir.cu` en el cluster, con la [plantilla](https://github.com/droyktton/icnpg-curso/blob/main/plantillas/informe_performance.md). ¿Cada versión llega a su techo?
+1. **Informe de performance** (se mide en clase, se escribe en casa, se discute la clase siguiente): barrido de `sir.cu` en el cluster, con la [plantilla](https://github.com/droyktton/icnpg-curso/blob/main/plantillas/informe_performance.md). ¿Cada versión llega a su techo?
 2. **Física**: integrar hasta que $I \to 0$ y comparar $R_\infty$ con la ecuación del tamaño final, $1 - R_\infty = S_0\, e^{-(\beta/\gamma) R_\infty}$. ¿Cómo depende el error de $\Delta t$? Probar con RK2.
 3. **Langevin**: ensamble de Ornstein-Uhlenbeck, $x^{n+1} = x^n - \Delta t\, x^n + \sqrt{2D\Delta t}\,\xi^n$, con $\xi$ de Philox sin estado (clase 4) y contador $(i, n)$. Verificar $\langle x^2 \rangle \to D$.
 4. **Histograma**: $2^{26}$ números con `sort` + `upper_bound` contra un kernel con `atomicAdd`. ¿Cuál gana, y cómo depende del número de bins?

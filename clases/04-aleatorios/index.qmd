@@ -214,6 +214,8 @@ sbatch job_slurm.sh                 # con SGE: qsub job_sge.sh
 python graficar.py resultados/*.csv
 ```
 
+**Solo desde el CAB** (no hay acceso desde afuera): lancen el job **en clase** y, antes de irse, copien `resultados/` a su máquina con `scp`.
+
 - Barrido $N = 2^{14} \dots 2^{28}$ con 5 lotes de 10 lanzamientos por versión.
 - `barrido.png`: Gpuntos/s vs $N$, un panel por GPU.
 - `error.png`: $|\hat\pi-\pi|$ vs $N$ contra $\sigma \propto N^{-1/2}$.
@@ -257,7 +259,7 @@ NumPy trae la variante de 64 bits (`np.random.Philox`, 4×64) para la CPU.
 
 ## Tarea
 
-1. **Para la próxima clase: informe de performance** de las siete versiones, en Colab (T4) y en al menos una GPU del cluster, con `barrido.sh` y la [plantilla](https://github.com/droyktton/icnpg-curso/blob/main/plantillas/informe_performance.md). Incluir `error.png`.
+1. **Informe de performance** (se mide en clase, se escribe en casa, se discute la clase siguiente) de las siete versiones, en Colab (T4) y en al menos una GPU del cluster, con `barrido.sh` y la [plantilla](https://github.com/droyktton/icnpg-curso/blob/main/plantillas/informe_performance.md). Incluir `error.png`.
 2. **Caminantes al azar**: $M$ caminantes en 1D con pasos $\pm 1$, Philox sin estado con contador = (caminante, paso). Verificar $\langle x^2 \rangle = t$.
 3. **Integral en 5 dimensiones**: $\int_{[0,1]^5} e^{-|\mathbf{x}|^2}\, d^5x$ por Monte Carlo. ¿Cómo escala el error con $N$?
 4. Comparar `curand_normal` con Box-Muller a mano sobre `curand_Philox4x32_10`: velocidad y distribución.

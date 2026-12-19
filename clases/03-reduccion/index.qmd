@@ -343,6 +343,8 @@ sbatch job_slurm.sh                 # con SGE: qsub job_sge.sh
 python graficar.py resultados/*.csv
 ```
 
+**Solo desde el CAB** (no hay acceso desde afuera): lancen el job **en clase** y, antes de irse, copien `resultados/` a su máquina con `scp`.
+
 [Scripts](https://github.com/droyktton/icnpg-curso/tree/main/clases/03-reduccion/cluster) · [Guía del cluster](../../cluster.qmd)
 
 ## Un barrido real: RTX A4000 Laptop
@@ -400,7 +402,7 @@ $$(a + b) + c \neq a + (b + c) \quad \text{en punto flotante}$$
 
 ## Tarea
 
-1. **Para la próxima clase: informe de performance** de las versiones vistas, en Colab (T4) y en al menos una GPU del cluster, con `barrido.sh` y la [plantilla](https://github.com/droyktton/icnpg-curso/blob/main/plantillas/informe_performance.md).
+1. **Informe de performance** (se mide en clase, se escribe en casa, se discute la clase siguiente) de las versiones vistas, en Colab (T4) y en al menos una GPU del cluster, con `barrido.sh` y la [plantilla](https://github.com/droyktton/icnpg-curso/blob/main/plantillas/informe_performance.md).
 2. Modificar v4 para calcular el **máximo** en lugar de la suma.
 3. **Fusión de kernels**: calcular media y varianza de `x` en **una sola pasada** (pista: reducir pares $(\sum x, \sum x^2)$).
 4. Repetir la suma en `double`. ¿Cuánto más lenta es en la RTX? ¿Por qué?

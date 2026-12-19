@@ -22,10 +22,12 @@ de física e ingeniería. Cada clase tiene sus slides y su código en la carpeta
 
 ## Dónde correr
 
-Cada ejemplo se trabaja en dos etapas:
+Cada clase sigue la misma rutina:
 
-1. **Google Colab**, para explorar: GPU T4 (`sm_75`). Se abre el notebook desde la tabla y se elige *Entorno de ejecución → T4 GPU*.
-2. **Cluster de GPUs**, para medir en serio: el mismo código con barrido de tamaños, repeticiones y comparación entre GPUs (RTX 20xx y 30xx, entre otras). Ver la [guía del cluster](cluster.qmd).
+1. **En Colab, guiados**: el notebook de la clase, paso a paso, en una T4 (`sm_75`). Se abre desde la tabla y se elige *Entorno de ejecución → T4 GPU*.
+2. **Un ejercicio** solos o en grupo, también en Colab.
+3. **En el cluster, en clase**: el mismo código con barrido de tamaños, repeticiones y varias GPUs (RTX 20xx y 30xx, entre otras). El cluster **solo se accede desde el CAB**, así que el job se lanza en clase y los resultados se copian antes de irse. Ver la [guía del cluster](cluster.qmd).
+4. **Informe** en casa, con la [plantilla](https://github.com/droyktton/icnpg-curso/blob/main/plantillas/informe_performance.md) y los CSV medidos. Se discute al empezar la clase siguiente.
 
 ## Bibliografía
 

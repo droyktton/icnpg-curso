@@ -6,13 +6,17 @@ subtitle: "De Colab a una medición en serio"
 Cada clase tiene dos etapas:
 
 1. **Explorar en Colab**: el notebook de la clase corre en una T4 sin instalar nada.
-2. **Medir en el cluster**: el mismo código, con un barrido de tamaños, repeticiones y varias GPUs. Los scripts están en la carpeta `cluster/` de cada clase.
+2. **Medir en el cluster**, en clase: el mismo código, con un barrido de tamaños, repeticiones y varias GPUs. Los scripts están en la carpeta `cluster/` de cada clase.
 
 Colab alcanza para entender. Para concluir hace falta el cluster: la GPU es tuya mientras dura el job, hay varias generaciones para comparar y los jobs pueden durar horas.
 
 ## Acceso
 
-Se entra por `ssh` al *frontend*, desde la red del CAB o por VPN. Los datos de la cuenta y la dirección del frontend los da la cátedra.
+Se entra por `ssh` al *frontend*, **solo desde la red del CAB**: no hay acceso desde afuera. El trabajo en el cluster se hace en clase o en el instituto. Los datos de la cuenta y la dirección del frontend los da la cátedra.
+
+::: {.callout-important}
+**Antes de irse del CAB**: verificar que el job terminó (`squeue -u $USER` vacío) y copiar `resultados/` a la propia máquina. El informe se escribe en casa con esos archivos.
+:::
 
 ``` bash
 ssh-keygen -t ed25519                  # una sola vez, en tu máquina

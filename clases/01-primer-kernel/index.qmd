@@ -313,6 +313,8 @@ sbatch job_slurm.sh                 # con SGE: qsub job_sge.sh
 python graficar.py resultados/*.csv
 ```
 
+**Solo desde el CAB** (no hay acceso desde afuera): lancen el job **en clase** y, antes de irse, copien `resultados/` a su máquina con `scp`.
+
 - `barrido.sh` compila para la GPU asignada, barre $N = 2^{12} \dots 2^{28}$ y anota el entorno.
 - `graficar.py` dibuja GB/s vs $N$, una curva por versión, e imprime el % del pico.
 - La [guía del cluster](../../cluster.qmd) explica cómo entrar, compilar y mandar trabajos.
@@ -365,7 +367,7 @@ En este curso usamos memoria explícita: obliga a **pensar dónde están los dat
 
 ## Tarea
 
-1. **Informe de performance** (para la próxima clase): barrido de `suma.cu` en Colab y en una GPU del cluster, con la [plantilla](https://github.com/droyktton/icnpg-curso/blob/main/plantillas/informe_performance.md). ¿Qué versión llega al techo? ¿Desde qué $N$?
+1. **Informe de performance** (se mide en clase, se escribe en casa, se discute la clase siguiente): barrido de `suma.cu` en Colab y en una GPU del cluster, con la [plantilla](https://github.com/droyktton/icnpg-curso/blob/main/plantillas/informe_performance.md). ¿Qué versión llega al techo? ¿Desde qué $N$?
 2. **Tamaño de bloque**: medir `suma` con 32, 64, ..., 1024 hilos por bloque. ¿Hay diferencia por encima de 128?
 3. **SAXPY** $y \leftarrow \alpha x + y$ en `float` y en `double`. ¿Cambian los GB/s? ¿Y el tiempo?
 4. **Memoria unificada**: reescribir `suma` con `cudaMallocManaged`. Medir la primera llamada y las siguientes.
