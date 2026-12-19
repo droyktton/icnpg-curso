@@ -7,7 +7,31 @@ Curso de programación paralela en GPUs con el modelo de CUDA, orientado a estud
 de física e ingeniería. Cada clase tiene sus slides y su código en la carpeta
 [`clases/`](https://github.com/droyktton/icnpg-curso/tree/main/clases).
 
-## Clases
+## Cronograma
+
+16 encuentros de 4 horas, dos por semana. El curso se concentra en **CUDA C++**, que muestra lo que pasa en el hardware y permite la máxima performance, y en **Python** (CuPy, Numba, PyTorch) para trabajar a alto nivel.
+
+| # | Encuentro | Material |
+|---|---|---|
+| 1 | GPUs y el primer kernel | [clase 1](clases/01-primer-kernel/index.html) |
+| 2 | Grillas 2D y memoria compartida | [clase 2](clases/02-matrices/index.html) |
+| 3 | Taller del cluster (½) · Reducción en paralelo | taller *en preparación* · [clase 3](clases/03-reduccion/index.html) |
+| 4 | Patrones paralelos (scan, histograma, atómicos) · Optimización y perfilado | *en preparación* |
+| 5 | Números aleatorios y Monte Carlo | [clase 4](clases/04-aleatorios/index.html) (+ Ising, *en preparación*) |
+| 6 | Thrust: algoritmos y fusión | [clase 5](clases/05-thrust/index.html) |
+| 7 | Fancy iterators y ensambles de EDOs | [clase 6](clases/06-thrust-iteradores/index.html) |
+| 8 | Python en GPU (CuPy, Numba) · Streams y concurrencia | *en preparación* |
+| 9 | Dinámica molecular y N cuerpos · Dinámica estocástica (Langevin) | *en preparación* |
+| 10 | EDPs y FFT: stencils, cuFFT, métodos espectrales | *en preparación* |
+| 11 | Álgebra lineal densa y rala: cuBLAS, cuSOLVER, cuSPARSE | *en preparación* |
+| 12 | PyTorch como herramienta numérica · Precisión mixta y Tensor Cores | *en preparación* |
+| 13 | Propuestas de proyecto y consultas | |
+| 14–15 | Proyectos, en clase y en el cluster | |
+| 16 | Charlas finales | |
+
+**Evaluación**: 80 % de asistencia, participación en clase (ejercicios e informes de performance) y un proyecto propio con su charla, con el código documentado para que corra en el cluster.
+
+## Material por clase
 
 | Clase | Tema | Slides | Código | Colab | Cluster |
 |---|---|---|---|---|---|
