@@ -24,9 +24,10 @@ de física e ingeniería. Cada clase tiene sus slides y su código en la carpeta
 | 9 | Dinámica molecular y N cuerpos · Dinámica estocástica (Langevin) | *en preparación* |
 | 10 | EDPs y FFT: stencils, cuFFT, métodos espectrales | *en preparación* |
 | 11 | Álgebra lineal densa y rala: cuBLAS, cuSOLVER, cuSPARSE | *en preparación* |
-| 12 | PyTorch como herramienta numérica · Precisión mixta y Tensor Cores | *en preparación* |
-| 13 | Propuestas de proyecto y consultas | |
-| 14–15 | Proyectos, en clase y en el cluster | |
+| 12 | Las GPUs y el aprendizaje profundo I: una red es álgebra lineal · precisión y Tensor Cores · atención y FlashAttention · por qué un LLM va tan rápido como su memoria | *en preparación* |
+| 13 | Las GPUs y el aprendizaje profundo II (si hay tiempo): una red desde cero en CUDA · autograd como herramienta numérica | *en preparación* |
+| 14 | Propuestas de proyecto y consultas | |
+| 15 | Proyectos, en clase y en el cluster | |
 | 16 | Charlas finales | |
 
 **Evaluación**: 80 % de asistencia, participación en clase (ejercicios e informes de performance) y un proyecto propio con su charla, con el código documentado para que corra en el cluster.
