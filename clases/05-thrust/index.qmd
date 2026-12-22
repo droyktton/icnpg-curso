@@ -35,6 +35,7 @@ La mayoría de los programas científicos son combinaciones de pocos **patrones 
 ## Primer programa
 
 ``` cpp
+#include <iostream>
 #include <thrust/device_vector.h>
 #include <thrust/transform.h>
 using namespace thrust::placeholders;
@@ -290,7 +291,7 @@ g++ -O3 -x c++ -DTHRUST_DEVICE_SYSTEM=THRUST_DEVICE_SYSTEM_CPP \
 
 . . .
 
-Con $N = 2^{26}$ la CPU serial da **otra norma**: suma en `float` de a un término, y pasado $2^{24}$ los términos se pierden (clase 3). OpenMP y la GPU suman en árbol y no tienen el problema.
+Con $N = 2^{26}$ la CPU serial da **otra norma**: suma en `float` de a un término, y pasado $2^{24}$ los términos se pierden (clase 3). OpenMP y la GPU suman por pedazos y después combinan las sumas parciales: no tienen el problema.
 
 ## Políticas de ejecución
 
@@ -335,9 +336,9 @@ nvcc -O3 -arch=native -Xcompiler -fopenmp fusion.cu -o fusion
 ## Qué mirar
 
 - **$N$ grande**: ¿cada versión llega a su techo de la tabla? ¿La de una pasada empata con la copia?
-- **$N$ chico**: todas se aplastan contra un piso. Cada `reduce` lanza kernels, hace `cudaMalloc` y `cudaFree` de memoria temporal y espera el resultado: de 0,1 a 0,3 ms que no dependen de $N$. Ahí la CPU con OpenMP (datos en caché) **puede ganarle** a la GPU.
+- **$N$ chico**: todas se aplastan contra un piso. Cada `reduce` lanza kernels, hace `cudaMalloc` y `cudaFree` de memoria temporal y espera el resultado: unas decenas de microsegundos por llamada que no dependen de $N$. Ahí la CPU con OpenMP (datos en caché) **puede ganarle** a la GPU.
 - **`nsys profile --stats=true ./fusion 22`**: ¿cuántos kernels y cuántos `cudaMalloc` hay por cada versión?
-- **CPU**: ¿cuánto gana OpenMP sobre el serial? ¿Escala con los núcleos? ¿Por qué el error de la suma serial llega al 40 % con $N = 2^{26}$?
+- **CPU**: ¿cuánto gana OpenMP sobre el serial? ¿Escala con los núcleos? ¿Por qué el error de la suma serial llega al 40 % con $N = 2^{26}$? ¿Y el de OpenMP?
 
 . . .
 
