@@ -355,14 +355,14 @@ La compartida está dividida en **32 bancos** de 4 bytes: la palabra $k$ está e
 
 ``` cpp
 __shared__ float tile[32][32];
-float v = tile[threadIdx.x][c];    // los 32 hilos: palabras 0, 32, 64, ... → ¡todas en el banco 0!
+float v = tile[threadIdx.x][c];    // los 32 hilos: palabras c, c+32, c+64, ... → ¡todas en el mismo banco!
 ```
 
 . . .
 
 ``` cpp
 __shared__ float tile[32][33];     // una columna de relleno
-float v = tile[threadIdx.x][c];    // palabras 0, 33, 66, ... → bancos 0, 1, 2, ...
+float v = tile[threadIdx.x][c];    // palabras c, c+33, c+66, ... → 32 bancos distintos
 ```
 
 ## La transpuesta: todo junto
@@ -381,6 +381,8 @@ nvcc -O3 -arch=native transpuesta.cu -o transpuesta && ./transpuesta
 ncu --metrics l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_ld.sum -k regex:tr_ ./transpuesta 12
 ```
 
+`ncu` cuenta los conflictos, pero en el tiempo pueden casi no notarse: si el kernel sigue limitado por la memoria global, la compartida tiene margen para esconderlos.
+
 ## Nsight Compute
 
 ``` bash
@@ -393,7 +395,7 @@ ncu --set full -o informe ./prog                   # todo, para abrir en la inte
 
 - Con `-k nombre` se elige el kernel; con `-c 1`, una sola llamada.
 - `ncu` repite cada kernel muchas veces: el programa corre **mucho** más lento.
-- Si dice que no tiene permiso para leer los contadores, en el cluster hay que pedirlo (en Colab funciona).
+- Si dice que no tiene permiso para leer los contadores (`ERR_NVGPUCTRPERM`), en el cluster hay que pedirlo. En Colab puede pasar lo mismo.
 
 ## Medición en serio: del Colab al cluster
 
@@ -405,7 +407,7 @@ python graficar.py resultados/*.csv
 
 **Solo desde el CAB** (no hay acceso desde afuera): lancen el job **en los últimos 15–20 minutos de la clase** y, antes de irse, copien `resultados/` a su máquina con `scp`.
 
-- `barrido.sh` barre $N = 2^{16} \dots 2^{26}$ con las doce versiones de `patrones.cu`.
+- `barrido.sh` barre $N = 2^{16} \dots 2^{26}$ con las 13 versiones de `patrones.cu` y la copia de referencia.
 - `graficar.py` dibuja GB/s vs $N$, un panel por patrón, con la copia como referencia.
 
 Detalles: [guía del cluster](../../cluster.qmd) y [plantilla del informe](https://github.com/droyktton/icnpg-curso/blob/main/plantillas/informe_performance.md).
@@ -420,7 +422,7 @@ x = cp.random.random(1 << 26, dtype=cp.float32)
 k = (x * 10).astype(cp.int32)
 
 h = cp.bincount((x * 256).astype(cp.int32), minlength=256)   # histograma
-y = cp.cumsum(k)                                              # scan
+y = cp.cumsum(k, dtype=cp.int32)                              # scan (sin dtype, sale en int64)
 z = k[k >= 5]                                                 # compactación
 ```
 
