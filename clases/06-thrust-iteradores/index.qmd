@@ -138,16 +138,16 @@ thrust::upper_bound(bins.begin(), bins.end(), thrust::make_counting_iterator(0),
 thrust::adjacent_difference(hist.begin(), hist.end(), hist.begin());         // cuentas
 ```
 
-## CUDA 13: algunos iteradores se mudan
+## CCCL 3: algunos iteradores se mudan
 
-CCCL unifica Thrust, CUB y libcu++. Algunos iteradores pasan al espacio de nombres `cuda::`:
+CCCL unifica Thrust, CUB y libcu++. Con CCCL 3 (el que trae CUDA 13) aparecen iteradores en el espacio de nombres `cuda::`:
 
-| Antes | Desde CUDA 13 |
+| Antes | Nuevo |
 |---|---|
 | `thrust::make_constant_iterator(c)` | `cuda::make_constant_iterator(c)` |
 | `thrust::reverse_iterator` | `cuda::std::reverse_iterator` |
 
-Las versiones de `thrust::` siguen funcionando, pero están marcadas como obsoletas (*deprecated*): `make_constant_iterator` ya da un aviso al compilar. `counting`, `transform`, `zip` y `permutation` no cambian.
+Las versiones de `thrust::` siguen funcionando. Desde CCCL 3.4, `thrust::make_constant_iterator` está marcado como obsoleto (*deprecated*) y da un aviso al compilar. `counting`, `transform`, `zip` y `permutation` siguen en `thrust::`.
 
 En el curso usamos los de `thrust::`, que compilan con todas las versiones del cluster y de Colab.
 
@@ -221,7 +221,7 @@ Todo en [`sir.cu`](sir.cu). La métrica: **Gpasos/s** = $N\,T$ / tiempo.
 
 . . .
 
-¿Cuál es el techo de cada una en **su** GPU? Las tres primeras: ancho de banda / bytes por paso. La cuarta ya no toca la memoria: la limita el **cómputo**: unas 10 operaciones de punto flotante por paso (5 instrucciones FMA).
+¿Cuál es el techo de cada una en **su** GPU? Las tres primeras: ancho de banda / bytes por paso. La cuarta ya no toca la memoria: la limita el **cómputo**: unas 10 operaciones de punto flotante por paso (6 instrucciones: 4 FMA y 2 multiplicaciones).
 
 # Medir {background-color="#0f3d26"}
 
@@ -245,11 +245,11 @@ Para experimentar sin cluster: [**notebook en Colab**](https://colab.research.go
 
 ## Qué mirar
 
-- **Kernel contra `for_each`**: ¿hay diferencia? Thrust genera el mismo kernel.
+- **Kernel contra `for_each`**: con $N$ grande empatan: Thrust genera el mismo kernel. Con $N$ chico (`./sir 12`) no: por defecto Thrust **sincroniza** después de cada algoritmo. Con `thrust::cuda::par_nosync` como primer argumento casi empata con el kernel.
 - **Estilo NumPy**: ¿es $60/28 \approx 2$ veces más lento? Así funciona cualquier biblioteca que hace una operación por llamada.
 - **$N$ chico**: $T$ lanzamientos de unos µs cada uno ponen un piso al tiempo. ¿Desde qué $N$ se nota?
 - **$T$ pasos por lanzamiento**: ¿cuántas veces más rápido? Sus GB/s quedan lejos del pico: ya no la limita la memoria. Comparen Gpasos/s × 10 con el pico de FLOPS.
-- **CPU**: ¿cuántos núcleos empatan con la GPU? Ojo: cada hilo integra una población por vez, sin SIMD; vectorizando, la CPU podría ganar un orden de magnitud.
+- **CPU**: ¿cuántos núcleos empatan con la GPU? Ojo: cada hilo integra una población por vez, sin SIMD; vectorizando, la CPU podría acelerar hasta un orden de magnitud.
 - **Error**: todas las versiones comparan contra Euler en doble precisión. ¿De qué orden es la diferencia?
 
 ## Medición en serio: del Colab al cluster
