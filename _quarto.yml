@@ -4,6 +4,7 @@ project:
   render:
     - index.qmd
     - cluster.qmd
+    - proyecto.qmd
     - clases/*/index.qmd
 
 website:
@@ -17,6 +18,8 @@ website:
         text: Temario
       - href: cluster.qmd
         text: Cluster
+      - href: proyecto.qmd
+        text: Proyecto final
     right:
       - icon: github
         href: "https://github.com/droyktton/icnpg-curso"

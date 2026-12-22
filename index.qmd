@@ -26,11 +26,11 @@ de física e ingeniería. Cada clase tiene sus slides y su código en la carpeta
 | 11 | Álgebra lineal densa y rala: cuBLAS, cuSOLVER, cuSPARSE | *en preparación* |
 | 12 | Las GPUs y el aprendizaje profundo I: una red es álgebra lineal · precisión y Tensor Cores · atención y FlashAttention · por qué un LLM va tan rápido como su memoria | *en preparación* |
 | 13 | Las GPUs y el aprendizaje profundo II (si hay tiempo): una red desde cero en CUDA · autograd como herramienta numérica | *en preparación* |
-| 14 | Propuestas de proyecto y consultas | |
-| 15 | Proyectos, en clase y en el cluster | |
-| 16 | Charlas finales | |
+| 14 | Propuestas de proyecto y consultas | [pautas](proyecto.qmd) |
+| 15 | Proyectos, en clase y en el cluster | [pautas](proyecto.qmd) |
+| 16 | Charlas finales | [pautas](proyecto.qmd) |
 
-**Evaluación**: 80 % de asistencia, participación en clase (ejercicios e informes de performance) y un proyecto propio con su charla, con el código documentado para que corra en el cluster.
+**Evaluación**: 80 % de asistencia, participación en clase (ejercicios e informes de performance) y un [proyecto propio](proyecto.qmd) (versión serial y versión GPU, comparadas) con su charla, con el código documentado para que corra en el cluster.
 
 ## Material por clase
 

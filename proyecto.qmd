@@ -1,0 +1,88 @@
+---
+title: "Proyecto final"
+subtitle: "De la versión serial a la GPU, medida contra un techo"
+---
+
+El proyecto es la parte central de la evaluación. Cada estudiante (o grupo de dos) toma un problema de su área, escribe o trae una **versión serial** que funcione, y la lleva a la **GPU** con lo visto en el curso. Las dos versiones se comparan con el mismo cuidado con que medimos en cada clase.
+
+La idea es partir de lo conocido: casi todos pensamos en serie. Paralelizar un código propio obliga a preguntarse qué depende de qué, que es el corazón del curso. Además, la versión serial es la referencia para **verificar** que la de GPU da bien.
+
+## Qué se entrega
+
+1. **Código** en un repositorio (o una carpeta), con:
+   - la versión serial y la versión GPU, que compilen y corran **en el cluster**;
+   - un `README` con cómo compilar, cómo correr y qué parámetros acepta;
+   - un job de SLURM (`job_slurm.sh`) y un script de barrido, como los de las clases.
+2. **Informe** breve, con la [plantilla](https://github.com/droyktton/icnpg-curso/blob/main/plantillas/informe_proyecto.md).
+3. **Charla** de 15 minutos más preguntas, en el último encuentro. Las slides quedan junto al código.
+
+Según el programa de la materia, el código y la charla quedan a disposición de otros usuarios del cluster: escríbanlos pensando en alguien que no estuvo en la clase.
+
+## Requisitos
+
+### Una referencia serial justa
+
+Una aceleración contra un código serial descuidado no dice nada. La versión serial tiene que:
+
+- estar compilada con optimización (`-O3`; en Python, NumPy vectorizado donde se pueda);
+- tener un orden de lazos y una estructura de datos razonables (recuerden la CPU i-k-j de la clase 2).
+
+Informen la aceleración contra **un núcleo** y, si pueden, contra **todos los núcleos** del nodo (OpenMP, o NumPy/BLAS multihilo). Esa segunda comparación es la que importa para decidir si vale la pena usar una GPU.
+
+### Perfilar antes de paralelizar
+
+Midan dónde gasta el tiempo la versión serial (con `perf`, `gprof`, cronómetros o `cProfile`) y paralelicen primero esa parte. Con la **ley de Amdahl** estimen cuánto se puede ganar como máximo, y cuenten las **copias** entre CPU y GPU.
+
+### Al menos un kernel propio
+
+Se puede usar CUDA C++ o Python (CuPy, Numba). Las bibliotecas (Thrust, CUB, cuBLAS, cuFFT, cuRAND…) son bienvenidas, pero tiene que haber **al menos un kernel escrito por ustedes**, con la decisión de cómo repartir el trabajo entre hilos y bloques justificada.
+
+### Verificar
+
+- Problemas deterministas: la diferencia con la versión serial dentro de una tolerancia que puedan justificar (`float` o `double`, orden de las sumas).
+- Monte Carlo y dinámica estocástica: los números aleatorios no son los mismos, así que el acuerdo es **estadístico** (promedios con barras de error).
+
+### Medir en serio
+
+- **Barrido en el tamaño del problema**: aceleración contra $N$. ¿Desde qué $N$ conviene la GPU?
+- **Contra un techo**: ubiquen el kernel principal en el roofline. ¿Qué fracción del ancho de banda o del pico de cómputo alcanza? "50× más rápido" dice poco si el kernel usa el 5 % de la memoria.
+- Calentamiento, repeticiones, media y desvío, y el entorno anotado (GPU, driver, versión de CUDA, flags), como en los `barrido.sh` de las clases.
+- Al menos **dos GPUs** distintas del cluster, si el problema lo permite.
+
+## Cronograma
+
+| Encuentro | Qué |
+|---|---|
+| hasta el 13 | Elegir el problema. Consultas en clase. |
+| 14 | **Propuesta**: llegar con la versión serial funcionando y perfilada. Presentación de 5 minutos: el problema, dónde está el tiempo, qué piensan paralelizar y cómo van a verificar. |
+| 15 | Trabajo en clase y en el cluster, con consultas. |
+| 16 | **Charlas finales**. Código e informe entregados antes de la charla. |
+
+El cluster solo se accede desde el CAB: planifiquen el tiempo en el instituto para las mediciones.
+
+## Evaluación (orientativa)
+
+| Aspecto | Peso |
+|---|---|
+| Corrección y verificación | 20 % |
+| Paralelización: decisiones justificadas, uso de lo visto en el curso | 25 % |
+| Medición: referencia justa, barrido, roofline, Amdahl | 25 % |
+| Código: claridad, README, corre en el cluster | 15 % |
+| Charla | 15 % |
+
+La nota final combina el proyecto con la participación en clase (ejercicios e informes de performance). Para aprobar hace falta, además, el 80 % de asistencia.
+
+## Ideas de proyectos
+
+Lo mejor es un problema propio, de su tesis, de otra materia o de su trabajo. Si no tienen uno:
+
+- **Ising 2D o 3D** con Metropolis por tablero de ajedrez; medir la temperatura crítica.
+- **Dinámica molecular** con Lennard-Jones y listas de vecinos por celdas.
+- **N cuerpos** gravitatorio con tiles en memoria compartida.
+- **Ecuación del calor o de ondas** en 2D por diferencias finitas, o por métodos espectrales con cuFFT.
+- **Gray–Scott** u otro sistema de reacción-difusión.
+- **Caminantes al azar** o Langevin para difusión en un potencial.
+- **Percolación** en redes grandes (etiquetado de clusters).
+- **Autovalores de matrices aleatorias** con cuSOLVER (ley del semicírculo de Wigner).
+- **Gradiente conjugado** para Poisson en 2D con matrices ralas.
+- **Lattice Boltzmann** para un flujo en 2D.
