@@ -82,7 +82,7 @@ $$u = f_\text{clave}(\text{contador})$$
 
 . . .
 
-Philox4x32-10 está en cuRAND, en Random123, en NumPy (`np.random.Philox`), en JAX y en PyTorch.
+Philox4x32-10 está en cuRAND, en Random123, en PyTorch (en GPU) y en TensorFlow; NumPy trae la variante 4×64 (`np.random.Philox`). JAX usa Threefry, otro generador del mismo artículo.
 
 ## Los generadores de cuRAND
 
@@ -228,9 +228,13 @@ python graficar.py resultados/*.csv
 
 ``` python
 import cupy as cp
-xy = cp.random.default_rng(12345).random((n, 2), dtype=cp.float32)   # API de host
-pi = 4 * cp.count_nonzero((xy ** 2).sum(axis=1) < 1) / n
+gen = cp.random.default_rng(12345)            # API de host: llena arreglos
+x = gen.random(n, dtype=cp.float32)
+y = gen.random(n, dtype=cp.float32)
+pi = 4 * int(cp.count_nonzero(x * x + y * y < 1)) / n
 ```
+
+Cada operación es un kernel que escribe un temporal en memoria. Y cuidado con la forma: `(xy ** 2).sum(axis=1)` sobre un arreglo `(n, 2)` es **25× más lento** (reducir un eje de largo 2 es el peor caso).
 
 Para fusionar generación y uso, un kernel propio con `cp.RawKernel` e `#include <curand_kernel.h>` (en el notebook).
 
