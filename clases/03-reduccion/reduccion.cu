@@ -7,7 +7,7 @@
 //            (en Colab con T4: -arch=sm_75; en las RTX 30xx del cluster: -arch=sm_86)
 // Correr:    ./reduccion [log2N] [--csv]   (por defecto N = 2^26; --csv para barrido.sh)
 // Perfilar:  nsys profile --stats=true ./reduccion
-//            ncu --section SpeedOfLight ./reduccion
+//            ncu --section SpeedOfLight -k reduce4_shuffle -c 1 ./reduccion 24
 //            compute-sanitizer --tool racecheck ./reduccion 20
 
 #include <cmath>

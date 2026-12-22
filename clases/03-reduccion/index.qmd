@@ -31,7 +31,7 @@ Aparece en casi todo programa de física:
 
 . . .
 
-Cambiando `+` por cualquier operación **asociativa** (máx, mín, producto, ...) el algoritmo es el mismo.
+Cambiando `+` por cualquier operación **asociativa y conmutativa** (máx, mín, producto, ...) el algoritmo es el mismo.
 
 ## En serie es trivial
 
@@ -165,11 +165,13 @@ Ronda con `stride = 2`: uno de cada cuatro.
 ...
 
 Los 32 hilos de un warp ejecutan **la misma instrucción**. Si solo 1 de cada 4 trabaja, el warp entero ocupa el SM igual.
+
+Además `%` es una operación cara en la GPU.
 :::
 ::: {.column width="50%"}
 **Divergencia**: el `if` separa hilos del mismo warp.
 
-El costo no es el `if`: es que **casi todos los warps siguen vivos** en todas las rondas.
+El costo no es el `if`: es que en las primeras rondas (`stride` de 1 a 16) **los 8 warps del bloque siguen vivos** con pocos hilos útiles cada uno.
 :::
 :::
 
@@ -182,8 +184,9 @@ for (int stride = blockDim.x / 2; stride > 0; stride >>= 1) {
 }
 ```
 
-- Primera ronda: trabajan los hilos $0 \dots 127$, que son **4 warps completos**.
+- Con bloques de 256 hilos, primera ronda: trabajan los hilos $0 \dots 127$, que son **4 warps completos**.
 - Los otros 4 warps no hacen nada y el SM los saca de juego.
+- La divergencia vuelve recién cuando `stride` < 32: las últimas 5 rondas ocupan un solo warp.
 - Requiere `blockDim.x` potencia de 2.
 
 # Más trabajo por hilo {background-color="#0f3d26"}
@@ -219,7 +222,7 @@ __device__ float warp_sum(float v) {
 Esquema del kernel:
 
 1. Cada hilo acumula con grid-stride (como v3).
-2. Cada warp reduce con `warp_sum` → 8 resultados por bloque.
+2. Cada warp reduce con `warp_sum` → 8 resultados por bloque (256 hilos = 8 warps).
 3. El warp 0 reduce esos 8 resultados → un `atomicAdd` por bloque.
 
 ## v5: cooperative groups
@@ -241,6 +244,8 @@ __global__ void reduce5_cg(const float* x, float* out, int n) {
     if (warp.thread_rank() == 0) atomicAdd(out, acc);
 }
 ```
+
+Diferencia con v4: un `atomicAdd` **por warp** (8 por bloque) en lugar de uno por bloque. Con pocos bloques son unos miles de atómicos y casi no se nota.
 
 # Delegar {background-color="#0f3d26"}
 
@@ -362,7 +367,8 @@ python graficar.py resultados/*.csv
 nsys profile --stats=true ./reduccion
 
 # Un kernel en detalle: ¿qué fracción del ancho de banda pico usa?
-ncu --section SpeedOfLight ./reduccion
+# (-k elige el kernel, -c 1 perfila un solo lanzamiento: ncu repite cada uno varias veces)
+ncu --section SpeedOfLight -k reduce4_shuffle -c 1 ./reduccion 24
 
 # ¿Me olvidé un __syncthreads()? Detecta carreras en shared
 compute-sanitizer --tool racecheck ./reduccion 20
@@ -379,8 +385,8 @@ compute-sanitizer --tool racecheck ./reduccion 20
 $$(a + b) + c \neq a + (b + c) \quad \text{en punto flotante}$$
 
 - Un float tiene 24 bits de mantisa: a partir de $2^{24} \approx 1.7\times10^7$, **sumar 1 no cambia nada**.
-- La suma **en serie** acumula un error que crece como $O(N)$.
-- El **árbol** suma números de tamaño parecido: el error crece como $O(\log N)$.
+- La suma **en serie** tiene una cota de error que crece como $O(N)$.
+- El **árbol** suma números de tamaño parecido: la cota crece como $O(\log N)$.
 
 . . .
 
@@ -405,7 +411,7 @@ $$(a + b) + c \neq a + (b + c) \quad \text{en punto flotante}$$
 1. **Informe de performance** (se mide en clase, se escribe en casa, se discute la clase siguiente) de las versiones vistas, en Colab (T4) y en al menos una GPU del cluster, con `barrido.sh` y la [plantilla](https://github.com/droyktton/icnpg-curso/blob/main/plantillas/informe_performance.md).
 2. Modificar v4 para calcular el **máximo** en lugar de la suma.
 3. **Fusión de kernels**: calcular media y varianza de `x` en **una sola pasada** (pista: reducir pares $(\sum x, \sum x^2)$).
-4. Repetir la suma en `double`. ¿Cuánto más lenta es en la RTX? ¿Por qué?
+4. Repetir la suma en `double`: (a) leyendo `float` y acumulando en `double`; (b) con los datos en `double`. ¿Cuánto más lenta es cada una en la RTX? ¿La culpa es de las unidades de doble precisión (1/64 de la velocidad en las RTX) o de la memoria?
 
 ## Referencias
 
