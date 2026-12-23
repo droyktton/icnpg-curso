@@ -1,0 +1,411 @@
+---
+title: "Python en la GPU, y streams"
+subtitle: "CuPy, kernels propios desde Python, y copias que se superponen con el cómputo"
+author: "ICNPG 2027 · Encuentro 8"
+lang: es
+format:
+  revealjs:
+    theme: [default, ../../estilo/icnpg.scss]
+    slide-number: true
+    hash-type: number
+    code-copy: true
+    code-line-numbers: false
+    highlight-style: github
+    footer: "ICNPG 2027 · Introducción al Cálculo Numérico en Procesadores Gráficos"
+    transition: none
+    width: 1280
+    height: 720
+---
+
+## El plan de hoy
+
+| Tema | Qué aprendemos |
+|---|---|
+| **CuPy** | NumPy en la GPU; medir bien; cuándo conviene |
+| **Fusionar** | por qué una línea de NumPy cuesta 9 veces lo necesario |
+| **Kernels propios** | `ElementwiseKernel`, `ReductionKernel`, `RawKernel`: CUDA C++ desde Python |
+| **Bibliotecas** | cuBLAS, cuFFT, cuSOLVER… sin escribir C++ |
+| **Streams** | superponer copias y cómputo; kernels concurrentes |
+
+Código: [`cupy_medir.py`](cupy_medir.py) (NumPy vs CuPy) y [`streams.cu`](streams.cu) (copias y cómputo superpuestos).
+
+Para experimentar: [**notebook en Colab**](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/08-python-streams/python_streams.ipynb).
+
+# CuPy {background-color="#0f3d26"}
+
+## NumPy en la GPU
+
+``` python
+import numpy as np
+import cupy as cp
+
+x_h = np.linspace(0, 1, 1 << 24, dtype=np.float32)   # en la CPU
+x = cp.asarray(x_h)                                   # copia a la GPU
+y = cp.sin(x) ** 2 + cp.cos(x) ** 2                   # se calcula en la GPU
+y_h = cp.asnumpy(y)                                   # copia a la CPU
+```
+
+- La misma interfaz que NumPy (y buena parte de SciPy en `cupyx.scipy`).
+- Un `cp.ndarray` vive en la memoria de la GPU. **No hay copias implícitas**: `x + x_h` y `np.asarray(x)` dan error.
+- Cada copia por el PCIe es una decisión explícita: `cp.asarray` y `cp.asnumpy`.
+
+## Lo que cambia respecto de NumPy
+
+1. **Asíncrono.** `y = f(x)` encola kernels y vuelve enseguida. Cronometrar sin esperar mide cuánto tarda en *encolar*:
+
+   ``` python
+   t0 = time.perf_counter(); y = f(x); cp.cuda.Device().synchronize(); t1 = time.perf_counter()
+   ```
+
+   O mejor: `cupyx.profiler.benchmark(f, (x,), n_repeat=20)`, que calienta y mide con eventos.
+
+2. **La primera vez compila.** Cada kernel se compila al usarse (y queda en un caché en disco): siempre calentar antes de medir.
+
+3. **Un *pool* de memoria.** `cp.empty` casi nunca llama a `cudaMalloc`: reusa bloques liberados. Lo que libera Python no vuelve al sistema hasta `cp.get_default_memory_pool().free_all_blocks()`.
+
+## ¿Cuándo conviene la GPU?
+
+Cada operación de CuPy lanza al menos un kernel: **unos microsegundos** aunque el arreglo tenga 10 elementos.
+
+| | Costo fijo | Ritmo |
+|---|---|---|
+| NumPy (un núcleo) | ~1 µs | ~5–20 GB/s |
+| CuPy, datos en la GPU | ~10 µs | 300–900 GB/s |
+| CuPy, copiando ida y vuelta | ~50 µs | **PCIe: 6–25 GB/s** |
+
+. . .
+
+- Con $N$ chico gana NumPy; el cruce suele estar en $N \sim 10^4$–$10^5$.
+- Si hay que copiar los datos en cada paso, la GPU apenas gana: el PCIe es más lento que la memoria de la CPU.
+- **Regla:** los datos **viven en la GPU**. Se copian al principio y al final, no en cada paso.
+
+En el notebook lo miden: tiempo vs $N$ para las tres.
+
+# Fusionar {background-color="#0f3d26"}
+
+## Cuánto cuesta una línea de NumPy
+
+``` python
+y = cp.exp(-0.5 * x * x) * cp.cos(3 * x) + 0.1 * x
+```
+
+| Kernel | Lee | Escribe |
+|---|---|---|
+| `t1 = -0.5 * x`, `t2 = t1 * x`, `t3 = exp(t2)` | 1 + 2 + 1 | 3 |
+| `t4 = 3 * x`, `t5 = cos(t4)`, `t6 = t3 * t5` | 1 + 1 + 2 | 3 |
+| `t7 = 0.1 * x`, `y = t6 + t7` | 1 + 2 | 2 |
+| **total** | **11 arreglos** | **8 arreglos** |
+
+. . .
+
+Útiles: 2 arreglos (leer `x`, escribir `y`). Se mueven 19: **~10 veces** más tráfico. Como la cuenta está limitada por memoria (clase 1), va ~10 veces más lento de lo posible.
+
+## Tres formas de hacer un solo kernel
+
+::: {.columns}
+::: {.column width="50%"}
+``` python
+# 1) que CuPy fusione la función
+f_fuse = cp.fuse(f_cupy)
+
+# 2) el cuerpo, en C++, por elemento
+f_elem = cp.ElementwiseKernel(
+    "float32 x", "float32 y",
+    "y = expf(-0.5f*x*x) * cosf(3.0f*x)"
+    "    + 0.1f*x;",
+    "f_elem")
+f_elem(x, y)
+```
+:::
+::: {.column width="50%"}
+``` python
+# 3) el kernel entero, en CUDA C++
+f_raw = cp.RawKernel(r'''
+extern "C" __global__
+void f_raw(const float* x, float* y, int n) {
+  int i = blockIdx.x*blockDim.x + threadIdx.x;
+  if (i < n) {
+    float v = x[i];
+    y[i] = expf(-0.5f*v*v)*cosf(3.0f*v) + 0.1f*v;
+  }
+}''', "f_raw")
+f_raw((bloques,), (256,), (x, y, np.int32(n)))
+```
+:::
+:::
+
+Las tres llegan a ~la copia D2D. En el notebook: GB/s útiles de cada una.
+
+## `ElementwiseKernel` y `ReductionKernel`
+
+**`ElementwiseKernel`**: CuPy arma el kernel, la grilla, los tipos y el *broadcasting*. Se escribe solo qué hacer con **un** elemento. Con `raw` se puede leer cualquier índice (para esténciles).
+
+**`ReductionKernel`**: la reducción de la clase 3, en una línea. Ejemplo: energía cinética $\sum_i \frac12 v_i^2$, acumulada en `double`:
+
+``` python
+ecin = cp.ReductionKernel(
+    "float32 v", "float64 e",
+    "0.5 * (double)v * v",     # map: qué hacer con cada elemento
+    "a + b",                   # reduce: cómo combinar dos
+    "e = a",                   # post: qué hacer con el total
+    "0",                       # identidad
+    "ecin")
+E = ecin(v)
+```
+
+## `RawKernel`: CUDA C++ desde Python
+
+Cualquier kernel de las clases anteriores: memoria compartida, atómicos, `__syncthreads`, primitivas de warp. Ejemplo: el histograma privado por bloque del encuentro 4.
+
+``` python
+hist = cp.RawKernel(r'''
+#define NB 256
+extern "C" __global__ void hist_shared(const float* x, int* h, int n) {
+    __shared__ int hs[NB];
+    ...
+}''', "hist_shared")
+hist((8 * n_sms,), (256,), (x, h, np.int32(n)))
+```
+
+- Se compila con NVRTC al primer uso y queda en caché.
+- `extern "C"` para que el nombre no se modifique (o `RawModule` con `name_expressions` para *templates*).
+- **Los tipos no se convierten solos**: `n` tiene que ser `np.int32`. Un `int` de Python se pasa como 64 bits y el kernel lee basura.
+
+## Ejercicio: el Juego de la Vida
+
+Cada celda de una grilla periódica está viva o muerta; en cada paso, una viva sigue si tiene 2 o 3 vecinas vivas, y una muerta nace si tiene 3.
+
+``` python
+def vida_roll(a):
+    v = sum(cp.roll(cp.roll(a, i, 0), j, 1)
+            for i in (-1, 0, 1) for j in (-1, 0, 1) if (i, j) != (0, 0))
+    return ((v == 3) | ((a == 1) & (v == 2))).astype(cp.uint8)
+```
+
+Corto y claro… y lanza unos **30 kernels** con sus temporarios por paso.
+
+**En el notebook:** escribir el `RawKernel` (un hilo por celda, bordes periódicos), verificar contra `vida_roll` y medir **celdas por segundo**. ¿Cuál es el techo para esta GPU?
+
+## Las bibliotecas de NVIDIA, desde CuPy
+
+| CuPy | Biblioteca | En física |
+|---|---|---|
+| `cp.matmul`, `@` | cuBLAS | todo |
+| `cp.fft` | cuFFT | métodos espectrales, convoluciones |
+| `cp.linalg` | cuSOLVER | autovalores, sistemas lineales |
+| `cupyx.scipy.sparse` | cuSPARSE | EDPs discretizadas, grafos |
+| `cp.random` | cuRAND | Monte Carlo |
+| `cp.sort`, `cp.cumsum` | CUB / Thrust | patrones del encuentro 4 |
+
+**Sin copias** entre bibliotecas: `torch.from_dlpack(x)` (y JAX, y otras) comparte la memoria de la GPU con CuPy.
+
+En el notebook: los autovalores de una matriz aleatoria simétrica de 4096 × 4096 y la ley del semicírculo de Wigner.
+
+## El ecosistema Python en la GPU
+
+| | Para qué |
+|---|---|
+| **CuPy** | NumPy/SciPy en la GPU + kernels en CUDA C++. **Lo que usamos.** |
+| PyTorch, JAX | arreglos con derivadas automáticas, pensados para aprendizaje profundo (encuentro 12) |
+| Numba | kernels escritos en Python (un subconjunto) |
+| Triton | kernels por bloques en Python, compilados para GPU (detrás de PyTorch) |
+| `cuda.core`, `cuda-python` | la API de CUDA desde Python, sin envoltorios |
+
+Con CuPy alcanza para todo el curso: lo que no está en la biblioteca, se escribe en CUDA C++, que es lo que expone mejor el hardware.
+
+# Streams {background-color="#0f3d26"}
+
+## Qué es un stream
+
+Un **stream** es una cola de operaciones (copias, kernels) que la GPU ejecuta **en orden**.
+
+- Operaciones en streams **distintos** pueden superponerse.
+- La GPU tiene **motores de copia** (1 o 2, `asyncEngineCount`) separados de los SMs: puede copiar mientras calcula.
+- Con 2 motores, una copia H2D, un kernel y una copia D2H pueden ocurrir **a la vez**.
+- Si no se dice nada, todo va al **stream 0**, en serie.
+
+``` cpp
+cudaStream_t st;
+cudaStreamCreateWithFlags(&st, cudaStreamNonBlocking);
+cudaMemcpyAsync(d, h, bytes, cudaMemcpyHostToDevice, st);   // vuelve enseguida
+kernel<<<grilla, bloque, 0, st>>>(d, n);                     // cuarto parámetro: el stream
+cudaStreamSynchronize(st);
+```
+
+## Memoria fijada (*pinned*)
+
+La GPU copia por DMA: lee la memoria de la CPU **sin pasar por la CPU**. Para eso la página tiene que estar fijada en la RAM física.
+
+| Memoria de la CPU | Cómo se copia | Asíncrona |
+|---|---|---|
+| `malloc` / `np.empty` (*pageable*) | el driver copia a un buffer fijado, y de ahí a la GPU | no |
+| `cudaMallocHost` / `cupyx.empty_pinned` | DMA directo | **sí** |
+
+- La copia desde memoria fijada es más rápida (lo vieron en la clase 1).
+- `cudaMemcpyAsync` desde memoria *pageable* funciona… pero **no es asíncrona**.
+- Fijar memoria es caro y le saca RAM al sistema: solo los buffers de las copias.
+
+## La línea de tiempo
+
+<svg viewBox="0 0 1000 300" width="100%" style="font-family: 'Source Sans 3', sans-serif; font-size: 18px">
+<text x="0" y="28" font-weight="600">Secuencial</text>
+<rect x="130" y="10" width="240" height="30" fill="#4c9be8"/><text x="250" y="31" text-anchor="middle" fill="white">H2D</text>
+<rect x="370" y="10" width="200" height="30" fill="#3aa35b"/><text x="470" y="31" text-anchor="middle" fill="white">kernel</text>
+<rect x="570" y="10" width="240" height="30" fill="#e07b39"/><text x="690" y="31" text-anchor="middle" fill="white">D2H</text>
+<text x="0" y="72" font-weight="600">4 streams</text>
+<g>
+<rect x="130" y="80" width="60" height="30" fill="#4c9be8"/><rect x="190" y="80" width="50" height="30" fill="#3aa35b"/><rect x="240" y="80" width="60" height="30" fill="#e07b39"/>
+<rect x="190" y="115" width="60" height="30" fill="#4c9be8"/><rect x="250" y="115" width="50" height="30" fill="#3aa35b"/><rect x="300" y="115" width="60" height="30" fill="#e07b39"/>
+<rect x="250" y="150" width="60" height="30" fill="#4c9be8"/><rect x="310" y="150" width="50" height="30" fill="#3aa35b"/><rect x="360" y="150" width="60" height="30" fill="#e07b39"/>
+<rect x="310" y="185" width="60" height="30" fill="#4c9be8"/><rect x="370" y="185" width="50" height="30" fill="#3aa35b"/><rect x="420" y="185" width="60" height="30" fill="#e07b39"/>
+</g>
+<text x="120" y="100" text-anchor="end" font-size="15" fill="#567">stream 1</text>
+<text x="120" y="135" text-anchor="end" font-size="15" fill="#567">stream 2</text>
+<text x="120" y="170" text-anchor="end" font-size="15" fill="#567">stream 3</text>
+<text x="120" y="205" text-anchor="end" font-size="15" fill="#567">stream 4</text>
+<line x1="480" y1="70" x2="480" y2="225" stroke="#14261c" stroke-dasharray="4 3"/>
+<line x1="810" y1="0" x2="810" y2="50" stroke="#14261c" stroke-dasharray="4 3"/>
+<text x="490" y="255">con streams: ≈ la etapa más lenta + un pedazo de las otras</text>
+<text x="130" y="285" font-size="15" fill="#567">(con 2 motores de copia: H2D de un pedazo y D2H de otro pueden ir a la vez)</text>
+</svg>
+
+## El código
+
+``` cpp
+for (int s = 0; s < S; s++) {
+    size_t o = (size_t)s * m;                 // m = N / S elementos por pedazo
+    cudaMemcpyAsync(dx + o, xf + o, bm, cudaMemcpyHostToDevice, st[s]);
+    procesar<<<gm, BLOCK, 0, st[s]>>>(dx + o, dy + o, m, iter);
+    cudaMemcpyAsync(yf + o, dy + o, bm, cudaMemcpyDeviceToHost, st[s]);
+}
+cudaDeviceSynchronize();
+```
+
+- Dentro de un stream, el orden se respeta: el kernel del pedazo `s` espera su copia.
+- Entre streams, nada: la GPU superpone lo que pueda.
+- `xf`, `yf` en memoria fijada (`cudaMallocHost`).
+
+[`streams.cu`](streams.cu) mide: secuencial *pageable*, secuencial *pinned*, 2/4/8/16 streams, y cada etapa por separado.
+
+## Cuánto se puede ganar
+
+Sin streams, el tiempo es la **suma** de las etapas. Con streams, en el mejor caso, la **más lenta**:
+
+$$
+T_\text{sec} = T_\text{H2D} + T_\text{kernel} + T_\text{D2H}
+\qquad
+T_\text{streams} \gtrsim \max(T_\text{H2D},\, T_\text{kernel},\, T_\text{D2H})
+$$
+
+(con un solo motor de copia, $\max(T_\text{H2D} + T_\text{D2H},\, T_\text{kernel})$).
+
+. . .
+
+- Ganancia máxima: **3×**, si las tres etapas duran lo mismo. Si una domina, casi nada.
+- Con pocos pedazos, el primero y el último no se superponen. Con muchos, cada copia es chica e ineficiente: hay un óptimo.
+- `streams.cu` tiene un parámetro `iter` para cambiar el costo del kernel: ¿cuándo valen la pena los streams?
+
+## Lo mismo en CuPy
+
+``` python
+x_h = cupyx.empty_pinned(N, dtype=np.float32)      # memoria fijada
+y_h = cupyx.empty_pinned(N, dtype=np.float32)
+streams = [cp.cuda.Stream(non_blocking=True) for _ in range(S)]
+
+for s, st in enumerate(streams):
+    p = slice(s * m, (s + 1) * m)
+    with st:                                       # lo de este bloque va al stream st
+        x_d[p].set(x_h[p], stream=st)
+        pesado(x_d[p], ITER, y_d[p])
+        y_d[p].get(stream=st, out=y_h[p], blocking=False)
+for st in streams:
+    st.synchronize()
+```
+
+`blocking=False` es clave: sin eso, `get` espera a que termine la copia.
+
+## Kernels concurrentes
+
+Un kernel que no llena la GPU (pocos bloques) deja SMs libres. En streams distintos, otro kernel puede usarlos.
+
+``` text
+                                        lo esperable
+8 kernels en un stream:                 80 ms
+8 kernels en 8 streams:                 10 ms
+8 streams, con el stream 0 en el medio: 80 ms
+```
+
+**La trampa del stream 0**: el stream por defecto ("legacy") espera a todos los streams creados sin `cudaStreamNonBlocking`, y todos lo esperan a él. Un kernel o un `cudaMemset` sin stream en el medio vuelve a poner todo en fila.
+
+Remedios: crear los streams con `cudaStreamNonBlocking`, o compilar con `--default-stream per-thread`.
+
+## Ver para creer: Nsight Systems
+
+``` bash
+nsys profile -o streams ./streams 24
+nsys stats -r cuda_gpu_trace streams.nsys-rep     # tabla de copias y kernels
+```
+
+Abriendo el `.nsys-rep` con la interfaz gráfica de Nsight Systems (en su computadora) se ve la línea de tiempo: una fila por stream, las copias y los kernels superpuestos… o no.
+
+- ¿Se superponen H2D y D2H? Depende de los motores de copia.
+- ¿Hay huecos entre kernels? Costo de lanzamiento, sincronizaciones de más.
+- Con CuPy: `nsys profile python script.py` muestra cada kernel que lanza cada línea.
+
+## Muchos kernels chicos: CUDA Graphs
+
+Si un paso de la simulación lanza decenas de kernels chicos (como `vida_roll`), el **costo de lanzamiento** domina.
+
+Un **CUDA Graph** graba una secuencia de operaciones una vez y la relanza entera con una sola llamada:
+
+``` python
+st = cp.cuda.Stream(non_blocking=True)
+with st:
+    st.begin_capture()
+    for _ in range(50):
+        vida_raw(a, b); vida_raw(b, a)      # se graba, no se ejecuta
+    g = st.end_capture()
+g.launch(st)                                # 100 pasos, una llamada
+```
+
+(Dentro de lo que se graba no puede haber sincronizaciones con la CPU; los arreglos se reservan antes.) Lo usan PyTorch y los motores de inferencia de LLMs (encuentro 12).
+
+## Medición en serio: del Colab al cluster
+
+``` bash
+cd clases/08-python-streams/cluster
+# CuPy: una sola vez, el entorno "icnpg" de la guía del cluster
+sbatch job_slurm.sh                 # con SGE: qsub job_sge.sh
+python graficar.py resultados/*.csv
+```
+
+**Solo desde el CAB** (no hay acceso desde afuera): lancen el job **en los últimos 15–20 minutos de la clase** y, antes de irse, copien `resultados/` a su máquina con `scp`.
+
+- `barrido.sh` barre $N = 2^{16} \dots 2^{26}$ con `streams.cu`; el job corre además `cupy_medir.py` si CuPy está instalado.
+- `graficar.py` dibuja dos paneles por GPU: NumPy vs CuPy (GB/s útiles) y streams (GB/s por el PCIe, con el techo).
+
+Detalles: [guía del cluster](../../cluster.qmd) y [plantilla del informe](https://github.com/droyktton/icnpg-curso/blob/main/plantillas/informe_performance.md).
+
+## Para llevarse
+
+1. **CuPy** es NumPy en la GPU. Los datos **viven en la GPU**: el PCIe es el cuello de botella.
+2. Medir con **sincronización** y **calentamiento** (`cupyx.profiler.benchmark`).
+3. Cada operación de NumPy es un kernel con su arreglo temporal: **fusionar** (`cp.fuse`, `ElementwiseKernel`) puede ganar un orden de magnitud.
+4. Lo que no está en la biblioteca se escribe en **CUDA C++** con `RawKernel`: todo lo visto en el curso sirve desde Python.
+5. **Streams**: con memoria fijada, copias y cómputo se superponen. El techo es la etapa más lenta; la ganancia máxima, 3×.
+6. Cuidado con el **stream 0**: serializa todo.
+
+## Tarea
+
+1. **Informe de performance** (se mide en clase, se escribe en casa, se discute la clase siguiente): barrido de `streams.cu` y `cupy_medir.py` en Colab y en una GPU del cluster, con la [plantilla](https://github.com/droyktton/icnpg-curso/blob/main/plantillas/informe_performance.md).
+2. **Juego de la Vida con memoria compartida**: tiles con halo (como en la clase 2). ¿Cuánto gana respecto de la versión en memoria global? Comparen con el techo.
+3. **¿Cuándo valen la pena los streams?** Barran `iter` para $N = 2^{24}$ y grafiquen la ganancia de 8 streams respecto de la secuencial *pinned*. Comparen una GPU con 1 motor de copia y otra con 2.
+4. **Su código en la GPU**: lleven a CuPy un código propio de NumPy (de otra materia, o la versión serial del proyecto) y midan. ¿Qué parte domina? ¿Conviene fusionar?
+
+## Referencias
+
+- Documentación de CuPy: *User Guide* (*Basics of CuPy*, *User-Defined Kernels*, *Accessing CUDA Functionalities*: streams, eventos, CUDA Graphs). <https://docs.cupy.dev>
+- M. Harris, "How to Overlap Data Transfers in CUDA C/C++", blog de NVIDIA.
+- M. Harris, "How to Optimize Data Transfers in CUDA C/C++", blog de NVIDIA (memoria fijada).
+- *CUDA C++ Programming Guide*: *Asynchronous Concurrent Execution* (streams, stream por defecto, CUDA Graphs).
+- Hwu, Kirk, El Hajj, *Programming Massively Parallel Processors*, 4ª ed.: el capítulo sobre cómputo heterogéneo y streams.

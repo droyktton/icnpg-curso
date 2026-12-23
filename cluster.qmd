@@ -46,7 +46,7 @@ module load cuda           # o una versión concreta: module load cuda/12.x
 nvcc --version
 ```
 
-Para Python (CuPy, Numba) conviene un entorno propio:
+Para Python (CuPy) conviene un entorno propio:
 
 ``` bash
 module load miniconda

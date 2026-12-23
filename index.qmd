@@ -9,7 +9,7 @@ de física e ingeniería. Cada clase tiene sus slides y su código en la carpeta
 
 ## Cronograma
 
-16 encuentros de 4 horas, dos por semana. El curso se concentra en **CUDA C++**, que muestra lo que pasa en el hardware y permite la máxima performance, y en **Python** (CuPy, Numba, PyTorch) para trabajar a alto nivel.
+16 encuentros de 4 horas, dos por semana. El curso se concentra en **CUDA C++**, que muestra lo que pasa en el hardware y permite la máxima performance, y en **Python** (CuPy, PyTorch) para trabajar a alto nivel.
 
 | # | Encuentro | Material |
 |---|---|---|
@@ -20,7 +20,7 @@ de física e ingeniería. Cada clase tiene sus slides y su código en la carpeta
 | 5 | Números aleatorios y Monte Carlo | [clase 4](clases/04-aleatorios/index.html) (+ Ising, *en preparación*) |
 | 6 | Thrust: algoritmos y fusión | [clase 5](clases/05-thrust/index.html) |
 | 7 | Fancy iterators y ensambles de EDOs | [clase 6](clases/06-thrust-iteradores/index.html) |
-| 8 | Python en GPU (CuPy, Numba) · Streams y concurrencia | *en preparación* |
+| 8 | Python en GPU con CuPy · Streams y concurrencia | [encuentro 8](clases/08-python-streams/index.html) *(borrador)* |
 | 9 | Dinámica molecular y N cuerpos · Dinámica estocástica (Langevin) | *en preparación* |
 | 10 | EDPs y FFT: stencils, cuFFT, métodos espectrales | *en preparación* |
 | 11 | Álgebra lineal densa y rala: cuBLAS, cuSOLVER, cuSPARSE | *en preparación* |
@@ -43,6 +43,7 @@ de física e ingeniería. Cada clase tiene sus slides y su código en la carpeta
 | 5 | Thrust: algoritmos y fusión | [slides](clases/05-thrust/index.html) | [`fusion.cu`](https://github.com/droyktton/icnpg-curso/blob/main/clases/05-thrust/fusion.cu) | [notebook](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/05-thrust/fusion.ipynb) | [barrido](https://github.com/droyktton/icnpg-curso/tree/main/clases/05-thrust/cluster) |
 | 6 | Fancy iterators y ensambles de EDOs | [slides](clases/06-thrust-iteradores/index.html) | [`sir.cu`](https://github.com/droyktton/icnpg-curso/blob/main/clases/06-thrust-iteradores/sir.cu) | [notebook](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/06-thrust-iteradores/sir.ipynb) | [barrido](https://github.com/droyktton/icnpg-curso/tree/main/clases/06-thrust-iteradores/cluster) |
 | 7 | Patrones paralelos y optimización | [slides](clases/07-patrones/index.html) | [`patrones.cu`](https://github.com/droyktton/icnpg-curso/blob/main/clases/07-patrones/patrones.cu) | [notebook](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/07-patrones/patrones.ipynb) | [barrido](https://github.com/droyktton/icnpg-curso/tree/main/clases/07-patrones/cluster) |
+| 8 | Python en la GPU (CuPy) y streams *(borrador)* | [slides](clases/08-python-streams/index.html) | [`streams.cu`](https://github.com/droyktton/icnpg-curso/blob/main/clases/08-python-streams/streams.cu), [`cupy_medir.py`](https://github.com/droyktton/icnpg-curso/blob/main/clases/08-python-streams/cupy_medir.py) | [notebook](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/08-python-streams/python_streams.ipynb) | [barrido](https://github.com/droyktton/icnpg-curso/tree/main/clases/08-python-streams/cluster) |
 
 *El resto de las clases se está migrando desde el material anterior.*
 
