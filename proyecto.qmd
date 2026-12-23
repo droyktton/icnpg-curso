@@ -3,20 +3,25 @@ title: "Proyecto final"
 subtitle: "De la versión serial a la GPU, medida contra un techo"
 ---
 
-El proyecto es la parte central de la evaluación. Cada estudiante (o grupo de dos) toma un problema de su área, escribe o trae una **versión serial** que funcione, y la lleva a la **GPU** con lo visto en el curso. Las dos versiones se comparan con el mismo cuidado con que medimos en cada clase.
+El proyecto es la parte central de la evaluación. Es **individual**. Cada estudiante toma un problema de su área, escribe o trae una **versión serial** que funcione, y la lleva a la **GPU** con lo visto en el curso. Las dos versiones se comparan con el mismo cuidado con que medimos en cada clase.
 
 La idea es partir de lo conocido: casi todos pensamos en serie. Paralelizar un código propio obliga a preguntarse qué depende de qué, que es el corazón del curso. Además, la versión serial es la referencia para **verificar** que la de GPU da bien.
 
 ## Qué se entrega
 
-1. **Código** en un repositorio (o una carpeta), con:
-   - la versión serial y la versión GPU, que compilen y corran **en el cluster**;
-   - un `README` con cómo compilar, cómo correr y qué parámetros acepta;
-   - un job de SLURM (`job_slurm.sh`) y un script de barrido, como los de las clases.
-2. **Informe** breve, con la [plantilla](https://github.com/droyktton/icnpg-curso/blob/main/plantillas/informe_proyecto.md).
-3. **Charla** de 15 minutos más preguntas, en el último encuentro. Las slides quedan junto al código.
+No hay informe escrito. Se entregan dos cosas:
 
-Según el programa de la materia, el código y la charla quedan a disposición de otros usuarios del cluster: escríbanlos pensando en alguien que no estuvo en la clase.
+1. **Una carpeta en el cluster**, en su cuenta, con todo lo necesario para que otra persona reproduzca los resultados:
+   - la versión serial y la versión GPU, que compilen y corran **en el cluster**;
+   - un `README.md` con cómo compilar y correr, qué parámetros aceptan y un resumen breve de los resultados (se puede partir de la [plantilla](https://github.com/droyktton/icnpg-curso/blob/main/plantillas/README_proyecto.md));
+   - un job de SLURM (`job_slurm.sh`) y un script de barrido, como los de las clases;
+   - los resultados del barrido (CSV y entorno) y los gráficos;
+   - las slides de la charla.
+2. **Una charla** de 15 minutos más preguntas, en el último encuentro. Las mediciones, el análisis y las conclusiones se cuentan ahí.
+
+La carpeta se entrega antes de la charla; avisen la ruta (por ejemplo `~/proyecto/`). Para revisarla, los docentes la copian y corren `sbatch job_slurm.sh`: si no anda así, no está entregada.
+
+Según el programa de la materia, el código queda a disposición de otros usuarios del cluster: escríbanlo pensando en alguien que no estuvo en la clase.
 
 ## Requisitos
 
@@ -56,7 +61,7 @@ Se puede usar CUDA C++ o Python (CuPy, Numba). Las bibliotecas (Thrust, CUB, cuB
 | hasta el 13 | Elegir el problema. Consultas en clase. |
 | 14 | **Propuesta**: llegar con la versión serial funcionando y perfilada. Presentación de 5 minutos: el problema, dónde está el tiempo, qué piensan paralelizar y cómo van a verificar. |
 | 15 | Trabajo en clase y en el cluster, con consultas. |
-| 16 | **Charlas finales**. Código e informe entregados antes de la charla. |
+| 16 | **Charlas finales**. Carpeta en el cluster entregada antes de la charla. |
 
 El cluster solo se accede desde el CAB: planifiquen el tiempo en el instituto para las mediciones.
 
@@ -67,8 +72,8 @@ El cluster solo se accede desde el CAB: planifiquen el tiempo en el instituto pa
 | Corrección y verificación | 20 % |
 | Paralelización: decisiones justificadas, uso de lo visto en el curso | 25 % |
 | Medición: referencia justa, barrido, roofline, Amdahl | 25 % |
-| Código: claridad, README, corre en el cluster | 15 % |
-| Charla | 15 % |
+| Carpeta: código claro, README, corre en el cluster con `sbatch` | 15 % |
+| Charla: mediciones, análisis y conclusiones | 15 % |
 
 La nota final combina el proyecto con la participación en clase (ejercicios e informes de performance). Para aprobar hace falta, además, el 80 % de asistencia.
 
@@ -76,6 +81,8 @@ La nota final combina el proyecto con la participación en clase (ejercicios e i
 
 Lo mejor es un problema propio, de su tesis, de otra materia o de su trabajo. Si no tienen uno:
 
+- **Autómatas celulares**: el Juego de la Vida u otras reglas en 2D, con memoria compartida y halos; autómatas de tránsito (Nagel–Schreckenberg) o de arena (pila de Bak–Tang–Wiesenfeld).
+- **Grafos**: búsqueda en anchura (BFS) por niveles, PageRank con matrices ralas, componentes conexas, caminos mínimos. Buen terreno para la compactación y los atómicos del encuentro 4.
 - **Ising 2D o 3D** con Metropolis por tablero de ajedrez; medir la temperatura crítica.
 - **Dinámica molecular** con Lennard-Jones y listas de vecinos por celdas.
 - **N cuerpos** gravitatorio con tiles en memoria compartida.
