@@ -1,0 +1,110 @@
+---
+title: "Encuentro 13 · Guía de estudio"
+subtitle: "Para preparar la clase sobre una red desde cero y autograd"
+lang: es
+format:
+  html:
+    toc: true
+---
+
+Esta guía es para quien da la clase y no viene del aprendizaje profundo. La clase tiene dos mitades:
+
+1. **Entrenar una red escribiendo la retropropagación a mano**, en CuPy y en CUDA C++. La red es una excusa: lo que importa es que el entrenamiento son GEMMs, que se verifica con diferencias finitas, y que con redes chicas manda el *overhead*.
+2. **Autograd como herramienta numérica para física**: fuerzas, minimizaciones en paralelo y derivadas a través de una simulación.
+
+Con unas 5–6 horas de lectura alcanza para darla con soltura. Si ya se preparó el encuentro 12, menos.
+
+## Qué leer, en orden
+
+1. **A. Karpathy, "The spelled-out intro to neural networks and backpropagation: building micrograd"** (video, 2022, ~2.5 horas), en YouTube, con el código en [micrograd](https://github.com/karpathy/micrograd). Construye un autograd escalar en 100 líneas de Python. Es la mejor forma de entender qué hace `backward()`. Se puede ver a 1.5×.
+2. **A. G. Baydin, B. A. Pearlmutter, A. A. Radul y J. M. Siskind, "Automatic differentiation in machine learning: a survey"**, *JMLR* **18**, 1 (2018), [arXiv:1502.05767](https://arxiv.org/abs/1502.05767). Secciones 1–3: qué es (y qué no es) la diferenciación automática, modo directo y modo reverso, y por qué no es ni simbólica ni numérica. Es el texto para las preguntas conceptuales.
+3. **C. C. Margossian, "A review of automatic differentiation and its efficient implementation"** (2019), [arXiv:1811.05031](https://arxiv.org/abs/1811.05031). Más corto y más cercano al cálculo científico: costo, memoria, *checkpointing*. Alternativa a (2) si se prefiere un solo texto.
+4. **D. P. Kingma y J. Ba, "Adam: A method for stochastic optimization"** (2014), [arXiv:1412.6980](https://arxiv.org/abs/1412.6980). Solo el algoritmo 1 (media página): es lo que hace el kernel `adam` de `mlp.cu`.
+5. **D. J. Wales y J. P. K. Doye, "Global optimization by basin-hopping and the lowest energy structures of Lennard-Jones clusters containing up to 110 atoms"**, *J. Phys. Chem. A* **101**, 5111 (1997), [arXiv:cond-mat/9803344](https://arxiv.org/abs/cond-mat/9803344). La introducción y la tabla de energías: de ahí salen $-44.326801$ para $N = 13$ y $-173.928427$ para $N = 38$, y la discusión de por qué LJ38 es difícil.
+
+Para profundizar, si hay tiempo:
+
+- **A. Griewank y A. Walther, *Evaluating Derivatives*** (SIAM, 2.ª ed., 2008): el libro de diferenciación automática. Capítulos 3 y 4 para el modo reverso y su costo.
+- **R. T. Q. Chen *et al.*, "Neural Ordinary Differential Equations"** (2018), [arXiv:1806.07366](https://arxiv.org/abs/1806.07366): el método adjunto para derivar a través de un integrador sin guardar la trayectoria. Es la respuesta a la pregunta de memoria de la sección 4.3.
+- **M. Raissi, P. Perdikaris y G. E. Karniadakis, "Physics informed deep learning (Part I)"** (2017), [arXiv:1711.10561](https://arxiv.org/abs/1711.10561), publicado en *J. Comput. Phys.* **378**, 686 (2019): redes que resuelven ecuaciones diferenciales (el ejercicio 4).
+- **A. Karpathy, [llm.c](https://github.com/karpathy/llm.c)**: GPT-2 entrenado en C/CUDA con la retropropagación escrita a mano, capa por capa. Es `mlp.cu` a escala real, y un buen punto de partida para proyectos.
+
+::: {.callout-note}
+Los enlaces de arXiv y de GitHub están verificados. Los videos de YouTube no se pudieron abrir desde el entorno donde se armó esta guía: conviene chequearlos antes de la clase.
+:::
+
+## Los números para tener en la cabeza
+
+| Cantidad | Valor | De dónde sale |
+|---|---|---|
+| FLOPs de un paso de `mlp.cu` | $\approx 6BH^2$ | 2 adelante, 4 atrás, por peso y por ejemplo |
+| Un paso con $H = 64$, $B = 4096$ | $\sim 10^8$ FLOPs | microsegundos de cómputo: manda el *overhead* |
+| Un paso con $H = 4096$, $B = 4096$ | $\sim 4 \times 10^{11}$ FLOPs | ~0.1 s en una T4: mandan los GEMMs |
+| Lanzamientos por paso | ~20 | 15 GEMMs + 5 kernels elemento a elemento + Adam |
+| Error del gradiente en `float32` vs `double` | $\sim 10^{-6}$ (esperado) | sumas largas en `float` |
+| Error con TF32 | $\sim 10^{-3}$ (esperado) | mantisa de 10 bits al multiplicar |
+| Costo de un gradiente con autograd (modo reverso) | 2–4 × el programa | independiente del número de parámetros |
+| Costo con diferencias finitas | $n + 1$ evaluaciones | y error de truncamiento |
+| LJ13 desde 1024 puntos al azar | ~80 llegan al mínimo | medido en la CPU: 82 de 1024 |
+| Tiro con rozamiento ($v_0 = 30$, $k = 0.02$) | máximo a 39.0°, 42.2 m | sin rozamiento: 45°, 91.8 m |
+
+## La retropropagación en el pizarrón
+
+Conviene hacerla en el pizarrón **antes** de mostrar el código, para una capa:
+
+$$Z = W A + b, \qquad A' = \tanh(Z)$$
+
+Si ya se conoce $G' = \partial \mathcal{L} / \partial A'$ (lo que llega desde arriba), entonces:
+
+1. $D = G' \circ (1 - A'^2)$: la derivada de $\tanh$, elemento a elemento.
+2. $\nabla_W = D A^T$: cada peso $W_{ij}$ conecta la entrada $j$ con la salida $i$, y su gradiente suma sobre el lote el producto de las dos. Es un GEMM.
+3. $\nabla_b = \sum_\text{lote} D$: una reducción (o un GEMM con un vector de unos).
+4. $G = W^T D$: lo que se pasa a la capa de abajo. Otro GEMM.
+
+Y de ahí: por cada GEMM hacia adelante, dos hacia atrás. Es el $6PT$ del encuentro 12. Lo que hay que guardar de la ida es $A$ (para el paso 2) y $A'$ (para el paso 1).
+
+Un buen ejercicio en vivo: preguntar qué pasa si se olvida el $1/B$ de la pérdida (el gradiente escala con $B$, y con Adam casi no cambia nada, porque Adam divide por la escala del gradiente; con descenso por gradiente simple, la red diverge).
+
+## Cómo dar la clase (4 horas)
+
+| Tiempo | Qué | Material |
+|---|---|---|
+| 0:00–0:20 | Discusión de los informes del encuentro anterior; por qué este encuentro | "Por qué este encuentro" |
+| 0:20–1:05 | El problema; la retropropagación en el pizarrón; la versión en CuPy; diferencias finitas; entrenar | "El problema", "La retropropagación" + notebook §1 |
+| 1:05–1:30 | PyTorch: los mismos gradientes con autograd; comparar tiempos | notebook §2 |
+| 1:30–1:45 | Pausa | |
+| 1:45–2:30 | `mlp.cu`: recorrer `paso()`, las tres versiones, el barrido en $H$ | "Un paso de entrenamiento", "Qué mirar" + notebook §3 |
+| 2:30–2:45 | Cómo funciona autograd (la cinta, modo reverso, memoria) | "Cómo funciona" |
+| 2:45–3:35 | Fuerzas, LJ13 en paralelo, el tiro y Newton; cuándo sí y cuándo no | de "Fuerzas desde la energía" a "Cuándo sí, y cuándo no" + notebook §4 |
+| 3:35–3:40 | Para llevarse, tarea | |
+| 3:40–4:00 | Job en el cluster (`barrido.sh` de `mlp.cu`) | |
+
+Lo imprescindible, si falta tiempo: la retropropagación como GEMMs con la verificación por diferencias finitas, el cambio de régimen (*overhead* vs GEMMs) en el barrido de `mlp.cu`, y **un** ejemplo de autograd para física (el tiro con Newton es el más vistoso).
+
+## Preguntas que pueden aparecer
+
+**¿Autograd es derivación simbólica? ¿Diferencias finitas?** Ninguna de las dos. No manipula fórmulas (no hay crecimiento de expresiones) ni aproxima con un $h$ (no hay error de truncamiento): aplica la regla de la cadena a los **valores numéricos** de cada operación elemental. La derivada es exacta salvo redondeo, para el programa tal como está escrito.
+
+**¿Modo directo o modo reverso?** Para $f: \mathbb{R}^n \to \mathbb{R}^m$, el modo directo calcula una columna del jacobiano por pasada (sirve si $n$ es chico), y el reverso una fila (sirve si $m$ es chico). Entrenar es $m = 1$ (la pérdida) y $n$ enorme: modo reverso. Para un jacobiano cuadrado chico (Newton en un sistema de pocas ecuaciones), cualquiera. En PyTorch: `torch.func.jvp` (directo), `torch.func.vjp` y `backward()` (reverso), `torch.func.jacrev`/`jacfwd`.
+
+**¿Qué tiene que ver con el método adjunto?** El modo reverso **es** el método adjunto, aplicado a la versión discreta del programa. El adjunto "continuo" deriva la ecuación diferencial y la integra hacia atrás (Chen *et al.* 2018); no necesita guardar la trayectoria, pero la derivada que da es la de la ecuación continua, no exactamente la del integrador.
+
+**¿Qué pasa con los `if`?** Autograd deriva la rama que se ejecutó: la derivada de una función definida a trozos, sin el salto. En el tiro, el momento en que el proyectil toca el suelo es un `if`; por eso interpolamos linealmente el punto de llegada, que sí depende suavemente de $\theta$. Sin la interpolación, $R(\theta)$ sería escalonada y su derivada, cero casi siempre.
+
+**¿Por qué el GEMM propio pierde tanto contra cuBLAS?** Tiles chicos ($16 \times 16$), un resultado por hilo, sin registros por hilo ni *double buffering*, y lecturas no coalescidas para los operandos transpuestos. Además, para productos "raros" ($\nabla_{W_1} = D_1 X^T$: salida de $H \times 2$, suma de largo $B$), lanza muy pocos bloques; cuBLAS parte la suma entre bloques (*split-K*).
+
+**¿Por qué tanh y no ReLU?** Para que la derivada sea suave y se escriba con la salida ($1 - A^2$), lo que simplifica el código. ReLU es lo habitual en redes grandes; es el ejercicio 1.
+
+**¿Por qué Adam y no descenso por gradiente simple?** Porque funciona sin ajustar el paso para cada problema: escala cada parámetro con la magnitud típica de su gradiente. Con descenso simple, la misma red necesita un paso bien elegido y muchos más pasos.
+
+**¿Por qué no JAX?** Se podría: JAX tiene `grad`, `vmap` y `jit` y es muy usado en física. Usamos PyTorch porque ya estaba en el encuentro 12 y viene instalado en Colab. Los conceptos son los mismos.
+
+**¿La pérdida de `mlp.cu` y la de CuPy deberían coincidir?** No exactamente: los lotes al azar son distintos (Philox en un caso, el generador de CuPy en el otro). Las curvas tienen que ser parecidas y llegar a $\sim 10^{-3}$ en 5000 pasos.
+
+**¿Sirve autograd en la GPU para el tiro?** Poco: cada paso son ~15 kernels sobre vectores de 1000 elementos, y manda el lanzamiento (como en `mlp.cu` con $H$ chico). En la CPU puede ser igual de rápido. Es la pregunta 4 de esa sección, y conecta con CUDA Graphs (encuentro 8).
+
+## Lo que hay que probar antes de la clase
+
+- Correr el [notebook](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/13-red-desde-cero/red_desde_cero.ipynb) entero en Colab con una T4 y anotar los números, sobre todo los tiempos de §1–3 y el de §4.3 (que puede tardar varios segundos por iteración de Newton).
+- Correr `./mlp 10` y `./mlp 12` en una GPU Ampere del cluster para ver la versión TF32: el notebook en Colab (T4) no la tiene.
+- Si se quiere usar PyTorch en el cluster, instalarlo en el entorno `icnpg` de la [guía del cluster](../../cluster.qmd) (`pip install torch`; son varios GB).

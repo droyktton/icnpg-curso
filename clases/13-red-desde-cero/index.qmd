@@ -216,3 +216,5 @@ Detalles: [guía del cluster](../../cluster.qmd) y [plantilla del informe](https
 - D. P. Kingma y J. Ba, "Adam: A method for stochastic optimization" (2014), arXiv:1412.6980.
 - D. J. Wales y J. P. K. Doye, "Global optimization by basin-hopping and the lowest energy structures of Lennard-Jones clusters", *J. Phys. Chem. A* **101**, 5111 (1997).
 - M. Raissi, P. Perdikaris y G. E. Karniadakis, "Physics-informed neural networks", *J. Comput. Phys.* **378**, 686 (2019).
+
+Guía de estudio con lecturas y preguntas frecuentes: [guia.html](guia.html).

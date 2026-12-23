@@ -25,7 +25,7 @@ de física e ingeniería. Cada encuentro tiene sus slides, un notebook de Colab 
 | 10 | EDPs y FFT: stencils, cuFFT, métodos espectrales | [encuentro 10](clases/10-edps-fft/index.html) *(borrador)* |
 | 11 | Álgebra lineal densa y rala: cuBLAS, cuSOLVER, cuSPARSE | [encuentro 11](clases/11-algebra-lineal/index.html) *(borrador)* |
 | 12 | Las GPUs y el aprendizaje profundo I: una red es álgebra lineal · precisión y Tensor Cores · atención y FlashAttention · por qué un LLM va tan rápido como su memoria | [encuentro 12](clases/12-gpus-dl/index.html) *(borrador)* · [guía de estudio](clases/12-gpus-dl/guia.html) |
-| 13 | Las GPUs y el aprendizaje profundo II (si hay tiempo): una red desde cero en CUDA · autograd como herramienta numérica | [encuentro 13](clases/13-red-desde-cero/index.html) *(borrador)* |
+| 13 | Las GPUs y el aprendizaje profundo II (si hay tiempo): una red desde cero en CUDA · autograd como herramienta numérica | [encuentro 13](clases/13-red-desde-cero/index.html) *(borrador)* · [guía de estudio](clases/13-red-desde-cero/guia.html) |
 | 14 | Propuestas de proyecto y consultas | [pautas](proyecto.qmd) |
 | 15 | Proyectos, en clase y en el cluster | [pautas](proyecto.qmd) |
 | 16 | Charlas finales | [pautas](proyecto.qmd) |
