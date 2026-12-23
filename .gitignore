@@ -25,3 +25,4 @@ clases/03-reduccion/reduccion
 
 /.quarto/
 **/*.quarto_ipynb
+__pycache__/
