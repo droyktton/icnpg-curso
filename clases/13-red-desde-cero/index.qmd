@@ -1,0 +1,218 @@
+---
+title: "Una red neuronal desde cero"
+subtitle: "La retropropagación escrita a mano, y autograd como herramienta numérica"
+author: "ICNPG 2027 · Encuentro 13 (borrador)"
+lang: es
+format:
+  revealjs:
+    theme: [default, ../../estilo/icnpg.scss]
+    slide-number: true
+    hash-type: number
+    code-copy: true
+    code-line-numbers: false
+    highlight-style: github
+    footer: "[← ICNPG 2027](../../index.html) · Introducción al Cálculo Numérico en Procesadores Gráficos"
+    transition: none
+    width: 1280
+    height: 720
+---
+
+## Por qué este encuentro
+
+En el encuentro 12 contamos FLOPs y bytes de redes ajenas. Hoy **entrenamos una nosotros**, sin bibliotecas de aprendizaje, y después usamos la misma herramienta para física.
+
+| Pregunta | Lo que ya vimos |
+|---|---|
+| ¿Qué cuenta hace el entrenamiento? | GEMMs (encuentro 2), y de ahí el $6PT$ del encuentro 12 |
+| ¿Cómo se generan los datos en la GPU? | Philox sin estado (encuentro 5) |
+| ¿Por qué cuBLAS le gana a mi GEMM? | tiles, coalescencia (encuentro 2) |
+| ¿Cuándo manda el *overhead*? | latencia de lanzamiento (encuentros 1 y 8) |
+| ¿Qué es autograd, y para qué le sirve a un físico? | la regla de la cadena, hecha por la computadora |
+
+Notebook: [**en Colab**](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/13-red-desde-cero/red_desde_cero.ipynb) (CuPy y PyTorch). Código: [`mlp.cu`](https://github.com/droyktton/icnpg-curso/blob/main/clases/13-red-desde-cero/mlp.cu).
+
+# Una red desde cero {background-color="#0f3d26"}
+
+## El problema
+
+Una red de dos capas ocultas de ancho $H$ aprende $f(x, y) = \sin(\pi x)\cos(\pi y)$ a partir de puntos al azar en $[-1, 1]^2$. Un lote de $B$ puntos, un ejemplo por columna ($X$ de $2 \times B$):
+
+$$A_1 = \tanh(W_1 X + b_1), \qquad A_2 = \tanh(W_2 A_1 + b_2), \qquad \hat Y = W_3 A_2 + b_3$$
+
+$$\mathcal{L} = \frac{1}{2B} \sum_j (\hat Y_j - Y_j)^2$$
+
+Entrenar = bajar $\mathcal{L}$ moviendo los $\sim H^2$ parámetros en la dirección de $-\nabla \mathcal{L}$, con un lote nuevo en cada paso.
+
+![](red.png){width="100%"}
+
+## La retropropagación: la regla de la cadena, en GEMMs
+
+Con $D_\ell = \partial \mathcal{L} / \partial Z_\ell$ (la derivada respecto de lo que entra a cada capa), de la salida hacia atrás:
+
+$$D_3 = \frac{\hat Y - Y}{B}, \qquad D_2 = (W_3^T D_3) \circ (1 - A_2^2), \qquad D_1 = (W_2^T D_2) \circ (1 - A_1^2)$$
+
+$$\nabla_{W_\ell} = D_\ell \, A_{\ell-1}^T, \qquad \nabla_{b_\ell} = D_\ell \cdot \mathbf{1} \quad (\text{la suma sobre el lote})$$
+
+- Por cada GEMM hacia adelante ($W A$), **dos** hacia atrás: $W^T D$ (propagar) y $D A^T$ (el gradiente). De ahí el $2 + 4 = 6$ FLOPs por parámetro y por ejemplo del encuentro 12.
+- Hay que **guardar** las activaciones $A_\ell$ de la ida para la vuelta: la memoria del entrenamiento. (La derivada de $\tanh$ se escribe con su salida, $1 - A^2$.)
+
+**Verificar siempre** contra diferencias finitas, en `double`: el gradiente escrito a mano es la fuente de errores más común. El notebook y `mlp.cu` lo hacen antes de entrenar.
+
+## Un paso de entrenamiento en la GPU: `mlp.cu`
+
+``` cpp
+void paso() {
+    t++;
+    datos<<<...>>>(X, Y, B, t);                        // lote nuevo: Philox con contador (j, t)
+    gemm(N, N, H, B, 2, W1, X, A1);  sesgo_tanh<<<...>>>(A1, b1);
+    gemm(N, N, H, B, H, W2, A1, A2); sesgo_tanh<<<...>>>(A2, b2);
+    gemm(N, N, 1, B, H, W3, A2, Yh); salida<<<...>>>(Yh, b3, Y, D3);       // D3 = (Ŷ - Y) / B
+    gemm(N, T, 1, H, B, D3, A2, gW3);   gemm(N, N, 1, 1, B, D3, unos, gb3);
+    gemm(T, N, H, B, 1, W3, D3, D2);    por_dtanh<<<...>>>(D2, A2);         // D2 ∘= 1 - A2²
+    gemm(N, T, H, H, B, D2, A1, gW2);   gemm(N, N, H, 1, B, D2, unos, gb2);
+    gemm(T, N, H, B, H, W2, D2, D1);    por_dtanh<<<...>>>(D1, A1);
+    gemm(N, T, H, 2, B, D1, X, gW1);    gemm(N, N, H, 1, B, D1, unos, gb1);
+    adam<<<...>>>(P, G, M, V, np, lr, c1, c2);         // todos los parámetros, un kernel
+}
+```
+
+- **Todo queda en la GPU**: datos, pesos, gradientes. Ni un `cudaMemcpy` por paso.
+- Los parámetros viven en **un solo arreglo** (y sus gradientes en otro): Adam es un único kernel elemento a elemento.
+- ~20 lanzamientos por paso. Tres versiones, que solo cambian `gemm`: **tiles propios** ($16 \times 16$, encuentro 2), **cuBLAS FP32** y **cuBLAS TF32** (Tensor Cores, desde Ampere).
+
+## Qué mirar
+
+``` bash
+nvcc -O3 -arch=native mlp.cu -o mlp -lcublas
+./mlp 10                        # H = 1024, B = 4096: verificación y ms por paso de cada versión
+./mlp --entrenar 6 5000 100     # la curva de la pérdida
+```
+
+| | $H$ chico (64) | $H$ grande (4096) |
+|---|---|---|
+| FLOPs por paso | $\sim 10^8$: microsegundos de cómputo | $\sim 4 \times 10^{11}$ |
+| Qué limita | **lanzamientos** (~20 × unos µs) | los **GEMMs** |
+| Qué ayuda | menos kernels: fusionar, CUDA Graphs | cuBLAS, Tensor Cores, menos bits |
+
+- ¿A partir de qué $H$ el tiempo empieza a crecer como $H^2$?
+- ¿Qué fracción del pico logra cuBLAS? ¿Y el GEMM propio? ¿Cuánto error agrega TF32?
+- $\nabla_{W_1} = D_1 X^T$: salida de $H \times 2$, suma de largo $B$. ¿Cuántos bloques lanza el GEMM propio? (cuBLAS parte la suma: *split-K*.)
+- La misma red en CuPy y en PyTorch (notebook): ¿cuánto cuesta Python por paso?
+
+# Autograd {background-color="#0f3d26"}
+
+## Cómo funciona
+
+```{=html}
+<svg viewBox="0 0 1100 200" width="92%" style="display:block;margin:0 auto">
+  <defs><marker id="fa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0f3d26"/></marker>
+  <marker id="fb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#b5541c"/></marker></defs>
+  <g font-family="sans-serif" font-size="18" text-anchor="middle">
+  <rect x="10" y="60" width="110" height="56" rx="8" fill="#e8eef7" stroke="#345"/><text x="65" y="94">θ</text>
+  <rect x="220" y="60" width="150" height="56" rx="8" fill="#fff" stroke="#345"/><text x="295" y="94">u = W θ</text>
+  <rect x="470" y="60" width="150" height="56" rx="8" fill="#fff" stroke="#345"/><text x="545" y="94">v = tanh u</text>
+  <rect x="720" y="60" width="150" height="56" rx="8" fill="#fff" stroke="#345"/><text x="795" y="94">L = Σ v²</text>
+  <line x1="120" y1="78" x2="216" y2="78" stroke="#0f3d26" stroke-width="2" marker-end="url(#fa)"/>
+  <line x1="370" y1="78" x2="466" y2="78" stroke="#0f3d26" stroke-width="2" marker-end="url(#fa)"/>
+  <line x1="620" y1="78" x2="716" y2="78" stroke="#0f3d26" stroke-width="2" marker-end="url(#fa)"/>
+  <text x="440" y="40" fill="#0f3d26">adelante: calcular y grabar (la "cinta")</text>
+  <line x1="716" y1="100" x2="620" y2="100" stroke="#b5541c" stroke-width="2" marker-end="url(#fb)"/>
+  <line x1="466" y1="100" x2="370" y2="100" stroke="#b5541c" stroke-width="2" marker-end="url(#fb)"/>
+  <line x1="216" y1="100" x2="120" y2="100" stroke="#b5541c" stroke-width="2" marker-end="url(#fb)"/>
+  <text x="668" y="140" fill="#b5541c" font-size="15">∂L/∂v = 2v</text>
+  <text x="418" y="140" fill="#b5541c" font-size="15">· (1 − v²)</text>
+  <text x="168" y="140" fill="#b5541c" font-size="15">Wᵀ ·</text>
+  <text x="440" y="180" fill="#b5541c">atrás: la regla de la cadena, en orden inverso</text>
+  </g>
+</svg>
+```
+
+- Cada operación sabe su derivada. `backward()` recorre la cinta al revés: es **nuestra retropropagación**, para cualquier programa.
+- **Modo reverso**: el gradiente de un escalar respecto de $n$ parámetros cuesta **unas pocas veces** lo que el programa, con cualquier $n$. Diferencias finitas: $n + 1$ evaluaciones, y con error de truncamiento.
+- La derivada es **exacta** (salvo redondeo) para el programa *tal como está escrito*: la de la discretización, no la de la física continua.
+- Precio: guardar todos los intermedios. Memoria $\propto$ largo del cálculo.
+
+## Fuerzas desde la energía
+
+``` python
+def energia_lj(r):                     # r: (..., N, 3): una o muchas copias del sistema
+    d = r[..., :, None, :] - r[..., None, :, :]
+    r2 = (d ** 2).sum(-1)
+    i, j = torch.triu_indices(N, N, 1, device=r.device)
+    s6 = 1 / r2[..., i, j] ** 3
+    return (4 * (s6 * s6 - s6)).sum(-1)
+
+r.requires_grad_()
+F, = torch.autograd.grad(-energia_lj(r), r)       # F = -∇E, sin escribir las fuerzas
+```
+
+- Contra las fuerzas escritas a mano, 1000 átomos: error relativo $\sim 10^{-16}$.
+- Cambiar el potencial (tres cuerpos, un potencial aprendido) es cambiar **una función**. Así se usan los potenciales de *machine learning* en dinámica molecular.
+
+## Muchos mínimos a la vez: cúmulos de Lennard-Jones
+
+¿Cómo se acomodan 13 átomos para tener energía mínima? Minimizamos **1024 configuraciones al azar a la vez**: un tensor de $1024 \times 13 \times 3$, L-BFGS sobre la suma de las energías (cada copia es independiente).
+
+- ~80 de las 1024 llegan al **icosaedro**, $E = -44.326801$ (el mínimo global conocido). Las otras, a mínimos locales.
+- Con $N = 38$ ninguna llega a $-173.928$: el paisaje tiene **dos embudos** y el mínimo global está en el angosto.
+- Es paralelismo "de muchas copias": la GPU no acelera un cúmulo de 13 átomos, pero sí 1024.
+
+## Derivar a través de una simulación
+
+Tiro oblicuo con rozamiento cuadrático, integrado con Euler: el alcance $R(\theta)$ no tiene fórmula. Con autograd, $dR/d\theta$ atravesando **8000 pasos** del integrador, para 1000 ángulos a la vez:
+
+- Alcance máximo a **39°**, no a 45°. Y la derivada coincide con diferencias finitas.
+- **Newton** para dar en un blanco a 40 m: $\theta \leftarrow \theta - (R(\theta) - 40) / R'(\theta)$. Converge en 5 iteraciones (cuadrático). Es el *método del disparo*.
+- El costo: guardar los 8000 pasos. Con $10^6$ partículas y $10^5$ pasos no entra en memoria: ***checkpointing*** (guardar algunos pasos y recalcular el resto) o el **método adjunto** (integrar hacia atrás una ecuación para las derivadas).
+
+Lo mismo sirve para ajustar parámetros de un modelo a datos, diseñar (optimizar una forma o un control), o calcular sensibilidades.
+
+## Cuándo sí, y cuándo no
+
+| Sirve | Cuidado |
+|---|---|
+| gradientes respecto de **muchos** parámetros | memoria: guarda toda la historia |
+| energías → fuerzas, lagrangianos → ecuaciones | `if` y `where`: la derivada de una rama, no del salto |
+| ajustar, optimizar, Newton, sensibilidades | derivar un integrador inestable da derivadas sin sentido |
+| prototipar: cambiar el modelo es cambiar una función | muchas operaciones chicas: *overhead* de lanzamiento |
+
+Para un solo parámetro y una función barata, diferencias finitas (o el paso complejo) alcanzan. Para miles, autograd en modo reverso es imbatible.
+
+## Medición en serio: del Colab al cluster
+
+``` bash
+cd clases/13-red-desde-cero/cluster
+sbatch job_slurm.sh                 # con SGE: qsub job_sge.sh
+python graficar.py resultados/*.csv
+```
+
+**Solo desde el CAB** (no hay acceso desde afuera): lancen el job **en los últimos 15–20 minutos de la clase** y, antes de irse, copien `resultados/` a su máquina con `scp`.
+
+- `barrido.sh` barre el ancho $H = 2^5 \dots 2^{12}$ con $B = 4096$: ms por paso y GFLOP/s de cada versión, y el error del gradiente contra `double`.
+- En las GPUs Ampere aparece la versión **TF32**: ¿cuánto gana y cuánto error agrega?
+
+Detalles: [guía del cluster](../../cluster.qmd) y [plantilla del informe](https://github.com/droyktton/icnpg-curso/blob/main/plantillas/informe_performance.md).
+
+## Para llevarse
+
+1. Entrenar es: **adelante** (GEMMs), **atrás** (el doble de GEMMs, con las activaciones guardadas), y **actualizar**.
+2. La retropropagación escrita a mano se **verifica** con diferencias finitas, siempre.
+3. Con redes chicas manda el **overhead** (lanzamientos, Python); con redes grandes, los **GEMMs**.
+4. Autograd = la regla de la cadena hecha por la computadora: derivadas **exactas** de cualquier programa, en modo reverso a costo de unas pocas evaluaciones.
+5. Para física: fuerzas desde energías, muchas minimizaciones en paralelo, derivadas a través de simulaciones.
+
+## Tarea
+
+1. **Informe de performance** (se mide en clase, se escribe en casa, se discute el próximo encuentro): barrido de `mlp.cu` en Colab y en una GPU del cluster, con la [plantilla](https://github.com/droyktton/icnpg-curso/blob/main/plantillas/informe_performance.md). ¿Dónde está el cambio de régimen? ¿Qué % del pico logra cada versión?
+2. **Fusionar**: en `mlp.cu`, medir cuánto tardan `sesgo_tanh` y `por_dtanh` frente a los GEMMs (con `nsys`). ¿Cuánto se ganaría fusionándolos?
+3. **Física con autograd** (notebook): un péndulo doble desde su lagrangiano, integrado con Verlet, verificando que la energía se conserva.
+4. **Una red que resuelve una ecuación**: $u'' + u = 0$ con $u(0) = 0$, $u'(0) = 1$, con las derivadas en $x$ también por autograd. Comparar con $\sin x$.
+
+## Referencias
+
+- A. G. Baydin *et al.*, "Automatic differentiation in machine learning: a survey", *JMLR* **18**, 1 (2018), arXiv:1502.05767.
+- A. Griewank y A. Walther, *Evaluating Derivatives* (SIAM, 2008): el libro de diferenciación automática.
+- A. Karpathy, [micrograd](https://github.com/karpathy/micrograd) (autograd en 100 líneas de Python) y [llm.c](https://github.com/karpathy/llm.c) (GPT-2 entrenado en C/CUDA, con la retropropagación a mano).
+- D. P. Kingma y J. Ba, "Adam: A method for stochastic optimization" (2014), arXiv:1412.6980.
+- D. J. Wales y J. P. K. Doye, "Global optimization by basin-hopping and the lowest energy structures of Lennard-Jones clusters", *J. Phys. Chem. A* **101**, 5111 (1997).
+- M. Raissi, P. Perdikaris y G. E. Karniadakis, "Physics-informed neural networks", *J. Comput. Phys.* **378**, 686 (2019).

@@ -131,7 +131,7 @@ Una unidad dentro de cada SM que hace $D = A B + C$ con **matrices chicas** de u
 - **Precisión mixta**: multiplicar en pocos bits, **acumular en FP32**. Es la misma idea que sumar en `double` en la reducción de la clase 3.
 
 ::: {.notes}
-Un Tensor Core no es un "núcleo" como un CUDA core: es una unidad de matriz. Desde CUDA C++ se programa con la API wmma (warp matrix multiply-accumulate): los 32 hilos de un warp cargan cooperativamente fragmentos de A, B y C y una instrucción hace el producto. En el encuentro 13 (si hay tiempo) se podría mostrar.
+Un Tensor Core no es un "núcleo" como un CUDA core: es una unidad de matriz. Desde CUDA C++ se programa con la API wmma (warp matrix multiply-accumulate): los 32 hilos de un warp cargan cooperativamente fragmentos de A, B y C y una instrucción hace el producto. No lo mostramos: en el encuentro 13 los Tensor Cores se usan a través de cuBLAS (TF32).
 
 La comparación V100 → H100: en FP32 multiplicó por 4; en FP16 Tensor por 8; y apareció FP8. El mensaje: el hardware nuevo está optimizado para GEMMs de baja precisión. Un código de física en FP64 no aprovecha nada de esto (las GPUs de datacenter tienen FP64 aparte; las GeForce, muy poco).
 
