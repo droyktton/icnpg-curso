@@ -3,7 +3,7 @@ title: "Usar el cluster de GPUs"
 subtitle: "De Colab a una medición en serio"
 ---
 
-Cada clase tiene dos etapas:
+Para el primer contacto, ver las slides del [taller del cluster](clases/taller-cluster/index.html). Cada clase tiene dos etapas:
 
 1. **Explorar en Colab**: el notebook de la clase corre en una T4 sin instalar nada.
 2. **Medir en el cluster**, en los últimos 15–20 minutos de la clase: el mismo código, con un barrido de tamaños, repeticiones y varias GPUs. Los scripts están en la carpeta `cluster/` de cada clase.
@@ -68,7 +68,7 @@ pip install cupy-cuda12x   # la variante que corresponda a la versión de CUDA
 | Tesla K20Xm | Kepler | 35 | 250 GB/s | sin soporte desde CUDA 12 |
 | *Tesla T4 (Colab)* | *Turing* | *75* | *320 GB/s* | |
 
-Las GeForce hacen doble precisión a 1/32 de la velocidad de simple; la K20Xm, a 1/3. Si el problema necesita `double`, esa diferencia importa más que la generación de la GPU.
+Las GeForce hacen doble precisión a 1/32 de la velocidad de simple (Maxwell, Pascal, Turing) o a 1/64 (Ampere); la K20Xm, a 1/3. Si el problema necesita `double`, esa diferencia importa más que la generación de la GPU.
 
 Para ver nodos y cargas: `sinfo -N -o "%N %G"` (SLURM) o `qhost` (SGE).
 

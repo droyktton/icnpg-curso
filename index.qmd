@@ -15,7 +15,7 @@ de física e ingeniería. Cada clase tiene sus slides y su código en la carpeta
 |---|---|---|
 | 1 | GPUs y el primer kernel | [clase 1](clases/01-primer-kernel/index.html) |
 | 2 | Grillas 2D y memoria compartida | [clase 2](clases/02-matrices/index.html) |
-| 3 | Taller del cluster (½) · Reducción en paralelo | taller *en preparación* · [clase 3](clases/03-reduccion/index.html) |
+| 3 | Taller del cluster (½) · Reducción en paralelo | [taller](clases/taller-cluster/index.html) *(borrador)* · [clase 3](clases/03-reduccion/index.html) |
 | 4 | Patrones paralelos (histograma, scan, compactación) · Optimización y perfilado | [encuentro 4](clases/07-patrones/index.html) |
 | 5 | Números aleatorios y Monte Carlo · el modelo de Ising | [clase 4](clases/04-aleatorios/index.html) |
 | 6 | Thrust: algoritmos y fusión | [clase 5](clases/05-thrust/index.html) |
