@@ -1,0 +1,304 @@
+---
+title: "Álgebra lineal densa y rala"
+subtitle: "cuBLAS, cuSOLVER, cuSPARSE y el gradiente conjugado"
+author: "ICNPG 2027 · Encuentro 11 (borrador)"
+lang: es
+format:
+  revealjs:
+    theme: [default, ../../estilo/icnpg.scss]
+    slide-number: true
+    hash-type: number
+    code-copy: true
+    code-line-numbers: false
+    highlight-style: github
+    footer: "ICNPG 2027 · Introducción al Cálculo Numérico en Procesadores Gráficos"
+    transition: none
+    width: 1280
+    height: 720
+---
+
+## El plan de hoy
+
+| Tema | Qué aprendemos |
+|---|---|
+| **Densa** | niveles de BLAS e intensidad; cuBLAS y cuSOLVER; `float64` en la GPU |
+| **Física** | localización de Anderson con `eigh` |
+| **Rala** | formato CSR; SpMV: un hilo o un warp por fila; cuSPARSE |
+| **Iterativos** | gradiente conjugado; el calor implícito; Lanczos |
+
+Código: [`spmv.cu`](spmv.cu) (SpMV en CUDA C++ y cuSPARSE) y [`densa_medir.py`](densa_medir.py) (cuBLAS y cuSOLVER desde CuPy). Para experimentar: [**notebook en Colab**](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/11-algebra-lineal/algebra_lineal.ipynb).
+
+Casi todo el cálculo científico termina en $A\mathbf x = \mathbf b$ o en $A\mathbf v = \lambda \mathbf v$. La regla de hoy: **no escribir álgebra lineal densa**, usar las bibliotecas. Sí entender qué limita a cada operación.
+
+# Densa {background-color="#0f3d26"}
+
+## Los tres niveles de BLAS
+
+| Nivel | Ejemplo | FLOPs | Datos | Intensidad | Límite |
+|---|---|---|---|---|---|
+| 1: vector-vector | `axpy`: $\mathbf y \leftarrow a\mathbf x + \mathbf y$ | $2n$ | $3n$ | $O(1)$ | memoria |
+| 2: matriz-vector | `gemv`: $\mathbf y \leftarrow A\mathbf x$ | $2n^2$ | $n^2$ | $O(1)$ | memoria |
+| 3: matriz-matriz | `gemm`: $C \leftarrow AB$ | $2n^3$ | $3n^2$ | $O(n)$ | **cómputo** |
+
+- Solo el nivel 3 reusa los datos: con tiles en memoria compartida (encuentro 2) y Tensor Cores (encuentro 12) llega cerca del pico.
+- Los buenos algoritmos (LU, Cholesky, QR) están escritos **por bloques**, para que casi todo el trabajo sea `gemm`.
+- Lo que no se puede escribir por bloques (la tridiagonalización de `eigh`, la mitad de su trabajo) queda en nivel 2: **limitado por memoria**.
+
+## cuBLAS: por columnas
+
+``` cpp
+cublasHandle_t h;
+cublasCreate(&h);
+float alfa = 1, beta = 0;
+// C = alfa A B + beta C, con A de m x k, B de k x n, C de m x n, TODAS POR COLUMNAS
+cublasSgemm(h, CUBLAS_OP_N, CUBLAS_OP_N, m, n, k, &alfa, A, m, B, k, &beta, C, m);
+cublasDestroy(h);
+```
+
+- cuBLAS hereda de BLAS (Fortran): las matrices se guardan **por columnas** (`A[i + j*m]`). En C/C++ las guardamos por filas.
+- El truco: una matriz por filas es su transpuesta por columnas. Como $(AB)^T = B^T A^T$, se llama con **A y B intercambiadas** y sale $C$ por filas.
+- `S` (float), `D` (double), `C`, `Z` (complejos); `H` y `cublasGemmEx` para media precisión y Tensor Cores.
+- Desde Python, nada de esto: `A @ B` en CuPy (o PyTorch) llama a cuBLAS con los argumentos correctos.
+
+## cuSOLVER: factorizar y diagonalizar
+
+| Problema | Algoritmo | cuSOLVER | CuPy | FLOPs |
+|---|---|---|---|---|
+| $A\mathbf x = \mathbf b$ | LU con pivoteo | `getrf` + `getrs` | `cp.linalg.solve` | $\frac{2}{3}n^3$ |
+| $A$ simétrica definida positiva | Cholesky | `potrf` + `potrs` | `cp.linalg.cholesky` | $\frac{1}{3}n^3$ |
+| mínimos cuadrados | QR | `geqrf` | `cp.linalg.qr` | $\frac{4}{3}n^3$ |
+| autovalores, $A$ simétrica | tridiagonalizar + QR/D&C | `syevd` | `cp.linalg.eigh` | $\sim 9n^3$ |
+| valores singulares | bidiagonalizar | `gesvd` | `cp.linalg.svd` | $\sim 20n^3$ |
+
+- Todos $O(n^3)$: duplicar $n$ multiplica el tiempo por 8. Una matriz de $n = 32\,768$ en `float32` ocupa 4 GB.
+- Nunca calcular $A^{-1}$ para resolver: `solve` es más barato y más preciso.
+- Para muchos sistemas chicos (ensambles, elementos finitos): versiones *batched* (`getrfBatched`), una llamada para miles.
+
+## `float64` en la GPU
+
+| GPU | FP32 (TFLOP/s) | FP64 (TFLOP/s) | FP64 / FP32 |
+|---|---|---|---|
+| T4 (Colab) | 8.1 | 0.25 | 1/32 |
+| GeForce RTX 3080 | 29.8 | 0.47 | 1/64 |
+| RTX A4000 | 19.2 | 0.6 | 1/32 |
+| A100 | 19.5 | 9.7 (19.5 con Tensor Cores) | 1/2 (1) |
+| H100 SXM | 67 | 34 (67 con Tensor Cores) | 1/2 (1) |
+
+(Hojas de datos, aproximado.)
+
+- Las GPUs de consumo y de inferencia (T4) casi no tienen unidades de doble precisión; las de **cómputo científico** (V100, A100, H100) sí.
+- **Limitado por memoria** (SpMV, esténciles, FFT): `float64` cuesta el doble de bytes, nada más. **Limitado por cómputo** (`gemm`, LU): puede ser 32 o 64 veces más lento.
+- Una salida: **refinamiento iterativo**. Factorizar en `float32` (o `float16` con Tensor Cores) y corregir el residuo en `float64` (`cusolverDnIRSXgesv`).
+
+## Física: localización de Anderson
+
+Un electrón en una red con desorden: $H = -t\sum_{\langle ij\rangle} (c_i^\dagger c_j + \text{h.c.}) + \sum_i \varepsilon_i\, c_i^\dagger c_i$, con $\varepsilon_i$ uniforme en $[-W/2, W/2]$.
+
+![](anderson.png){height="320px" fig-align="center"}
+
+$L = 48$ ($N = 2304$), diagonalización completa. $\text{IPR} = \sum_i|\psi_i|^4$: $N \cdot \text{IPR} \approx 3$ para un estado extendido al azar, y crece al localizarse.
+
+# Rala {background-color="#0f3d26"}
+
+## Matrices ralas: CSR
+
+El hamiltoniano de Anderson, un laplaciano, una red de resistencias, un grafo: **pocos no nulos por fila**. Se guardan solo esos.
+
+::: {.columns}
+::: {.column width="35%"}
+$$
+A = \begin{pmatrix}
+4 & -1 & 0 & 0 \\
+-1 & 4 & -1 & 0 \\
+0 & -1 & 4 & -1 \\
+0 & 0 & -1 & 4
+\end{pmatrix}
+$$
+:::
+::: {.column width="65%"}
+``` text
+val  = [ 4 -1 | -1  4 -1 | -1  4 -1 | -1  4 ]
+col  = [ 0  1 |  0  1  2 |  1  2  3 |  2  3 ]
+fila = [ 0      2          5          8      10 ]
+```
+La fila $i$ ocupa `val[fila[i] : fila[i+1]]`.
+:::
+:::
+
+- Memoria: $8\,\text{nnz} + 4(n+1)$ bytes en lugar de $4n^2$. El Anderson de $L = 512$: 13 MB en lugar de 275 GB.
+- Otros formatos: COO (tripletes $i, j, v$: fácil de armar), ELL (filas rellenadas al mismo largo: accesos regulares), BSR (por bloques).
+- En CuPy: `cupyx.scipy.sparse`, la misma interfaz que `scipy.sparse`.
+
+## SpMV: un hilo por fila
+
+``` cpp
+__global__ void spmv_escalar(int n, const int* fila, const int* col, const float* val,
+                             const float* x, float* y) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    float s = 0.0f;
+    for (int k = fila[i]; k < fila[i + 1]; k++) s += val[k] * x[col[k]];
+    y[i] = s;
+}
+```
+
+- Por cada no nulo: leer `val` y `col` (8 bytes), leer `x[col[k]]` y hacer 2 FLOPs. **Limitado por memoria**: GFLOP/s $\lesssim$ BW / 6.
+- Hilos vecinos leen filas distintas: `val[k]` y `col[k]` **no coalescen** (cada hilo, en otro lugar).
+- Si una fila es mucho más larga, **todo el warp la espera** (divergencia, encuentro 3).
+- `x[col[k]]` es un acceso indirecto: anda bien si las columnas están cerca (el laplaciano), mal si están al azar.
+
+## SpMV: un warp por fila
+
+``` cpp
+__global__ void spmv_vector(int n, const int* fila, const int* col, const float* val,
+                            const float* x, float* y) {
+    int i = (blockIdx.x * blockDim.x + threadIdx.x) / 32;      // fila de este warp
+    int lane = threadIdx.x % 32;
+    if (i >= n) return;
+    float s = 0.0f;
+    for (int k = fila[i] + lane; k < fila[i + 1]; k += 32) s += val[k] * x[col[k]];
+    for (int d = 16; d > 0; d /= 2) s += __shfl_down_sync(0xffffffff, s, d);  // encuentro 4
+    if (lane == 0) y[i] = s;
+}
+```
+
+- Los 32 hilos leen 32 elementos contiguos: **coalesce**. Las filas largas se reparten.
+- Pero con filas de 5 elementos, **27 de los 32 hilos no hacen nada**.
+
+. . .
+
+| Matriz | Escalar | Vector |
+|---|---|---|
+| laplaciano (5 por fila) | gana | pierde: hilos ociosos |
+| irregular (de 4 a 4096 por fila) | pierde: warps desbalanceados | gana |
+
+cuSPARSE elige (y combina) estrategias según la matriz: `cusparseSpMV`, con `CUSPARSE_SPMV_ALG_DEFAULT`.
+
+## cuSPARSE
+
+``` cpp
+cusparseSpMatDescr_t A;  cusparseDnVecDescr_t vx, vy;
+cusparseCreateCsr(&A, n, n, nnz, fila, col, val, CUSPARSE_INDEX_32I, CUSPARSE_INDEX_32I,
+                  CUSPARSE_INDEX_BASE_ZERO, CUDA_R_32F);
+cusparseCreateDnVec(&vx, n, x, CUDA_R_32F);
+cusparseCreateDnVec(&vy, n, y, CUDA_R_32F);
+
+size_t tam;   void* buf;                     // un buffer de trabajo, se pide una vez
+cusparseSpMV_bufferSize(h, CUSPARSE_OPERATION_NON_TRANSPOSE, &alfa, A, vx, &beta, vy,
+                        CUDA_R_32F, CUSPARSE_SPMV_ALG_DEFAULT, &tam);
+cudaMalloc(&buf, tam);
+cusparseSpMV(h, CUSPARSE_OPERATION_NON_TRANSPOSE, &alfa, A, vx, &beta, vy,   // y = αAx + βy
+             CUDA_R_32F, CUSPARSE_SPMV_ALG_DEFAULT, buf);
+```
+
+- La API "genérica": descriptores para la matriz y los vectores, el mismo patrón para SpMV, SpMM (matriz rala por densa) y SpGEMM.
+- Desde CuPy: `A @ x` con `A` de `cupyx.scipy.sparse`.
+- Métrica: **GB/s útiles** contra una copia D2D, como en el esténcil del encuentro 10.
+
+# Métodos iterativos {background-color="#0f3d26"}
+
+## Gradiente conjugado
+
+Para $A$ rala, simétrica y definida positiva. No se factoriza: cada iteración solo necesita **multiplicar por $A$**.
+
+``` python
+def cg(A, b, tol=1e-5):
+    x = cp.zeros_like(b);  r = b.copy();  p = r.copy();  rr = r @ r
+    for k in range(maxit):
+        Ap = A @ p                              # SpMV
+        a = rr / (p @ Ap)                       # producto escalar: una reducción
+        x += a * p;  r -= a * Ap                # axpy
+        rn = r @ r                              # otra reducción
+        if float(cp.sqrt(rn)) < tol * nb: break # ¡sincroniza con la CPU!
+        p = r + (rn / rr) * p;  rr = rn
+```
+
+- Por iteración: 1 SpMV, 2 reducciones, 3 `axpy`: **limitado por memoria**, ~10 kernels. Con $N$ chico domina **lanzar y sincronizar**: fusionar, CUDA Graphs (encuentro 8).
+- Iteraciones: $\propto \sqrt{\kappa}$. Para Poisson en 2D, $\kappa \propto L^2$: **$\propto L$** (medido: unas $2.5\,L$).
+
+## Precondicionar
+
+El costo total de CG para Poisson: $N$ por iteración × $L$ iteraciones $= N^{3/2}$. Para bajar las iteraciones se resuelve $M^{-1}A\mathbf x = M^{-1}\mathbf b$ con $M \approx A$ fácil de invertir:
+
+| Precondicionador | Costo por aplicación | Paralelo | Iteraciones (Poisson) |
+|---|---|---|---|
+| ninguno | — | — | $\propto L$ |
+| Jacobi ($M$ = la diagonal) | $O(N)$ | trivial | $\propto L$ (casi no ayuda acá) |
+| ILU / Cholesky incompleto | $O(N)$ | **difícil**: es una sustitución triangular | menos, $\propto L$ |
+| multigrid algebraico (AMG) | $O(N)$ | sí, por niveles | **$O(1)$** |
+
+- Lo que en la CPU es el mejor precondicionador (ILU) en la GPU puede ser el peor: es **secuencial**.
+- AMG en la GPU: AmgX (NVIDIA), PETSc y Hypre con CUDA. Para el proyecto: `cupyx.scipy.sparse.linalg` tiene `cg`, `gmres`, `minres`, `eigsh`, `spsolve`.
+
+## El calor implícito
+
+Lo que quedó pendiente del encuentro 10. Euler hacia atrás:
+
+$$
+(I + r A)\,\mathbf u^{n+1} = \mathbf u^n, \qquad A = -\nabla^2_h, \quad r = D\Delta t / h^2
+$$
+
+- **Estable con cualquier $r$**. Cada paso, un sistema lineal: CG.
+- $\kappa(I + rA) \le 1 + 8r$: las iteraciones dependen de $r$, **no de $L$**.
+
+| $r$ | 0.25 | 1 | 10 | 100 |
+|---|---|---|---|---|
+| iteraciones de CG (tol $10^{-5}$) | ~11 | ~20 | ~60 | a medir |
+
+(Con numpy en la CPU, $L = 64$ y $256$: los mismos números.)
+
+- Con $r = 10$, un paso implícito reemplaza **40 pasos** de FTCS ($r \le 1/4$) por ~60 SpMV. ¿Conviene? Depende de la precisión que haga falta en el tiempo: el implícito es estable, no exacto.
+- Crank–Nicolson: el mismo sistema con $r/2$, y segundo orden en $\Delta t$.
+
+## Autovalores de matrices ralas: Lanczos
+
+Para unos pocos autovalores extremos de una matriz enorme: **Lanczos** (`eigsh`). Solo usa SpMV y construye una matriz tridiagonal chica.
+
+``` python
+H = anderson_rala(L=512, W=5)                 # N = 262 144, 1.3 M no nulos: 13 MB
+w, V = cupyx.scipy.sparse.linalg.eigsh(-H, k=4, which="LA")   # los 4 de menor energía
+```
+
+- La densa ocuparía **275 GB**, y `eigh` ($9N^3$ FLOPs) tardaría días. Con Lanczos: segundos (a medir en el notebook).
+- Así se estudian los estados de borde de banda de Anderson, los modos de vibración de una red, los primeros niveles de un hamiltoniano cuántico de muchos cuerpos.
+- Para más autovalores: LOBPCG (`cupyx.scipy.sparse.linalg.lobpcg`), filtros de Chebyshev, o invertir alrededor de una energía (*shift-invert*: un `solve` por iteración).
+
+## Medición en serio: del Colab al cluster
+
+``` bash
+cd clases/11-algebra-lineal/cluster
+sbatch job_slurm.sh                 # con SGE: qsub job_sge.sh
+python graficar.py resultados/*.csv
+```
+
+**Solo desde el CAB** (no hay acceso desde afuera): lancen el job **en los últimos 15–20 minutos de la clase** y, antes de irse, copien `resultados/` a su máquina con `scp`.
+
+- El job corre `barrido.sh` con `spmv.cu` ($n = 2^{16} \dots 2^{23}$ filas) y, si está el entorno de CuPy, `densa_medir.py` hasta $n = 8192$.
+- `graficar.py` dibuja los GB/s de las SpMV (laplaciano e irregular) y los GFLOP/s de las operaciones densas en `float32` y `float64`.
+- Comparen la relación `float64` / `float32` entre la T4 y las GPUs del cluster.
+
+Detalles: [guía del cluster](../../cluster.qmd) y [plantilla del informe](https://github.com/droyktton/icnpg-curso/blob/main/plantillas/informe_performance.md).
+
+## Para llevarse
+
+1. **Densa**: no se escribe, se usa cuBLAS / cuSOLVER (o `cp.linalg`). Solo el nivel 3 (`gemm`) está limitado por cómputo.
+2. **`float64`**: en GPUs de consumo, 32–64 veces más lento en lo limitado por cómputo. Saber qué GPU se tiene.
+3. **Rala**: CSR; la SpMV está limitada por memoria y la mejor estrategia **depende de la estructura** de la matriz.
+4. **Iterativos**: CG = SpMV + reducciones. Las iteraciones dependen del número de condición: precondicionar.
+5. Implícito y Lanczos abren problemas que con explícito o densa no entran ni en tiempo ni en memoria.
+
+## Tarea
+
+1. **Informe de performance** (se mide en clase, se escribe en casa, se discute la clase siguiente): barridos de `spmv.cu` y `densa_medir.py` en Colab y en una GPU del cluster, con la [plantilla](https://github.com/droyktton/icnpg-curso/blob/main/plantillas/informe_performance.md). ¿Qué % de la copia D2D logra cada SpMV en cada matriz? ¿Cuánto cuesta `float64` en cada GPU?
+2. **Un kernel adaptativo**: escriban una SpMV que use un hilo por fila para las filas cortas y un warp para las largas (dos kernels, o *binning* de filas por largo). ¿Le gana a cuSPARSE en la irregular?
+3. **CG en un solo lugar**: fusionen las operaciones elementales del CG (`ElementwiseKernel`) y chequeen el residuo cada 10 iteraciones. ¿Cuánto gana con $L = 64$? ¿Y con $L = 1024$?
+4. **Anderson**: con `eigsh`, estudien cómo escala el $N \cdot \text{IPR}$ del estado fundamental con $L$ para $W = 2, 5, 10$.
+
+## Referencias
+
+- G. H. Golub, C. F. Van Loan, *Matrix Computations*, 4ª ed. (2013): la referencia de álgebra lineal numérica.
+- Y. Saad, *Iterative Methods for Sparse Linear Systems*, 2ª ed., SIAM (2003): CG, precondicionadores, formatos ralos. Disponible en la página del autor.
+- J. R. Shewchuk, "An Introduction to the Conjugate Gradient Method Without the Agonizing Pain" (1994).
+- N. Bell, M. Garland, "Implementing sparse matrix-vector multiplication on throughput-oriented processors", SC09 (2009): escalar, vector y los formatos para GPU.
+- P. W. Anderson, "Absence of diffusion in certain random lattices", *Phys. Rev.* **109**, 1492 (1958).
+- NVIDIA, documentación de cuBLAS, cuSOLVER y cuSPARSE: <https://docs.nvidia.com/cuda/>.
