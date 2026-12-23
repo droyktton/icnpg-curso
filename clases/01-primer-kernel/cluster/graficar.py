@@ -1,4 +1,4 @@
-"""Grafica los barridos de la clase 1: ancho de banda útil vs N, una curva por versión.
+"""Grafica los barridos del encuentro 1: ancho de banda útil vs N, una curva por versión.
 
 Ancho de banda útil = 12 bytes por elemento (leer a y b, escribir c) / tiempo. Las versiones
 "con copias" cuentan también el viaje por PCIe; la copia de referencia mueve 8 bytes.

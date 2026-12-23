@@ -1,4 +1,4 @@
-"""Grafica los barridos de la clase 3: ancho de banda efectivo vs N, una curva por versión.
+"""Grafica los barridos del encuentro 3: ancho de banda efectivo vs N, una curva por versión.
 
     python graficar.py resultados/*.csv            # muestra y guarda barrido.png
 

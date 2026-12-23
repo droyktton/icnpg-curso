@@ -1,4 +1,4 @@
-// suma.cu — ICNPG, clase 1: el primer kernel, c = a + b
+// suma.cu — ICNPG, encuentro 1: el primer kernel, c = a + b
 //
 // Suma dos vectores de N floats repartiendo el trabajo de distintas maneras entre hilos
 // y bloques, y mide cada una. También mide qué pasa cuando se cuentan las copias entre

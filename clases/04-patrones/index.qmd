@@ -1,0 +1,457 @@
+---
+aliases:
+  - ../07-patrones/index.html
+title: "Patrones paralelos y optimización"
+subtitle: "Histograma, scan, compactación… y por qué un kernel es lento"
+author: "ICNPG 2027 · Encuentro 4"
+lang: es
+format:
+  revealjs:
+    theme: [default, ../../estilo/icnpg.scss]
+    slide-number: true
+    hash-type: number
+    code-copy: true
+    code-line-numbers: false
+    highlight-style: github
+    footer: "[← ICNPG 2027](../../index.html) · Introducción al Cálculo Numérico en Procesadores Gráficos"
+    transition: none
+    width: 1280
+    height: 720
+---
+
+## El plan de hoy
+
+| Patrón | En física | Qué aprendemos |
+|---|---|---|
+| **Histograma** | distribución de velocidades, $g(r)$, Wang–Landau | atómicos, contención, privatizar |
+| **Scan** (suma prefija) | posiciones de salida, muestrear una distribución discreta | algo secuencial que igual se paraleliza |
+| **Compactación** | quedarse con las partículas que cumplen una condición | scan + escritura, votos del warp |
+| **Optimización** | todo kernel | ocupación, conflictos de bancos, `ncu` |
+
+Código: [`patrones.cu`](patrones.cu) (los tres patrones), [`transpuesta.cu`](transpuesta.cu) y [`ocupacion.cu`](ocupacion.cu).
+
+Para experimentar: [**notebook en Colab**](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/04-patrones/patrones.ipynb).
+
+# Histograma {background-color="#0f3d26"}
+
+## Contar en paralelo
+
+``` cpp
+for (int i = 0; i < N; i++)
+    h[caja(x[i])]++;            // en serie, trivial
+```
+
+En la GPU, dos hilos pueden querer incrementar **la misma caja** a la vez:
+
+| hilo A | hilo B | `h[7]` |
+|---|---|---|
+| lee 41 | | 41 |
+| | lee 41 | 41 |
+| escribe 42 | | 42 |
+| | escribe 42 | **42** (¡se perdió una cuenta!) |
+
+. . .
+
+`atomicAdd(&h[b], 1)` hace leer-sumar-escribir **sin interrupciones**. Correcto… pero si muchos hilos apuntan a la misma dirección, se ejecutan **de a uno**.
+
+## h1: atómicos en memoria global
+
+``` cpp
+__device__ int caja(float x) { return min(int(x * NB), NB - 1); }
+
+__global__ void hist_global(const float* x, int* h, int n) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) atomicAdd(&h[caja(x[i])], 1);
+}
+```
+
+Dos conjuntos de datos con el mismo $N$:
+
+- **uniforme**: los valores se reparten en las 256 cajas;
+- **concentrado**: el 90% cae en **una sola** caja.
+
+**Antes de medir, anoten su predicción:** ¿cuánto más lento es el concentrado?
+
+## h2: un histograma privado por bloque
+
+``` cpp
+__global__ void hist_shared(const float* x, int* h, int n) {
+    __shared__ int hs[NB];
+    for (int b = threadIdx.x; b < NB; b += blockDim.x) hs[b] = 0;
+    __syncthreads();
+    for (int i = blockIdx.x * blockDim.x + threadIdx.x; i < n; i += blockDim.x * gridDim.x)
+        atomicAdd(&hs[caja(x[i])], 1);          // atómico en compartida: barato
+    __syncthreads();
+    for (int b = threadIdx.x; b < NB; b += blockDim.x)
+        if (hs[b]) atomicAdd(&h[b], hs[b]);     // un atómico global por caja y por bloque
+}
+```
+
+**Privatizar**: cada bloque cuenta en su copia, y al final se juntan. La contención queda repartida entre cientos de bloques, y casi todos los atómicos son en compartida.
+
+Y en una línea: `cub::DeviceHistogram::HistogramEven(...)`.
+
+# Scan {background-color="#0f3d26"}
+
+## Suma prefija
+
+$$y_i = \sum_{j \le i} x_j \qquad \text{(inclusivo; el exclusivo suma hasta } j < i\text{)}$$
+
+| $x$ | 3 | 1 | 7 | 0 | 4 | 1 | 6 | 3 |
+|---|---|---|---|---|---|---|---|---|
+| $y$ inclusivo | 3 | 4 | 11 | 11 | 15 | 16 | 22 | 25 |
+| $y$ exclusivo | 0 | 3 | 4 | 11 | 11 | 15 | 16 | 22 |
+
+¿Para qué?
+
+- **Dónde escribir**: si el hilo $i$ produce $x_i$ resultados, empieza a escribir en $y^\text{excl}_i$.
+- **Muestrear** una distribución discreta: el scan de las probabilidades es la acumulada.
+- Compactación, ordenamiento (radix sort), listas de vecinos por celdas.
+
+## Parece imposible de paralelizar
+
+``` cpp
+for (int i = 1; i < N; i++) y[i] = y[i-1] + x[i];    // cada paso depende del anterior
+```
+
+. . .
+
+::: columns
+::: {.column width="58%"}
+```{=html}
+<svg viewBox="0 0 540 300" style="width:100%" role="img" aria-label="Scan de Hillis y Steele: en el paso k cada elemento suma el de 2^k lugares atrás">
+  <style>
+    .b{fill:#fff;stroke:#1b5e3c;stroke-width:2}
+    .t{font:600 17px 'Source Sans 3',sans-serif;fill:#14261c;text-anchor:middle;dominant-baseline:middle}
+    .a{stroke:#1b7a4b;stroke-width:1.6;fill:none}
+    .r{font:14px 'Source Sans 3',sans-serif;fill:#566}
+  </style>
+  <g id="filas">
+    <g transform="translate(0,20)">
+      <rect class="b" x="10" y="0" width="44" height="34"/><text class="t" x="32" y="17">3</text>
+      <rect class="b" x="64" y="0" width="44" height="34"/><text class="t" x="86" y="17">1</text>
+      <rect class="b" x="118" y="0" width="44" height="34"/><text class="t" x="140" y="17">7</text>
+      <rect class="b" x="172" y="0" width="44" height="34"/><text class="t" x="194" y="17">0</text>
+      <rect class="b" x="226" y="0" width="44" height="34"/><text class="t" x="248" y="17">4</text>
+      <rect class="b" x="280" y="0" width="44" height="34"/><text class="t" x="302" y="17">1</text>
+      <rect class="b" x="334" y="0" width="44" height="34"/><text class="t" x="356" y="17">6</text>
+      <rect class="b" x="388" y="0" width="44" height="34"/><text class="t" x="410" y="17">3</text>
+    </g>
+    <g transform="translate(0,100)">
+      <rect class="b" x="10" y="0" width="44" height="34"/><text class="t" x="32" y="17">3</text>
+      <rect class="b" x="64" y="0" width="44" height="34"/><text class="t" x="86" y="17">4</text>
+      <rect class="b" x="118" y="0" width="44" height="34"/><text class="t" x="140" y="17">8</text>
+      <rect class="b" x="172" y="0" width="44" height="34"/><text class="t" x="194" y="17">7</text>
+      <rect class="b" x="226" y="0" width="44" height="34"/><text class="t" x="248" y="17">4</text>
+      <rect class="b" x="280" y="0" width="44" height="34"/><text class="t" x="302" y="17">5</text>
+      <rect class="b" x="334" y="0" width="44" height="34"/><text class="t" x="356" y="17">7</text>
+      <rect class="b" x="388" y="0" width="44" height="34"/><text class="t" x="410" y="17">9</text>
+    </g>
+    <g transform="translate(0,180)">
+      <rect class="b" x="10" y="0" width="44" height="34"/><text class="t" x="32" y="17">3</text>
+      <rect class="b" x="64" y="0" width="44" height="34"/><text class="t" x="86" y="17">4</text>
+      <rect class="b" x="118" y="0" width="44" height="34"/><text class="t" x="140" y="17">11</text>
+      <rect class="b" x="172" y="0" width="44" height="34"/><text class="t" x="194" y="17">11</text>
+      <rect class="b" x="226" y="0" width="44" height="34"/><text class="t" x="248" y="17">12</text>
+      <rect class="b" x="280" y="0" width="44" height="34"/><text class="t" x="302" y="17">12</text>
+      <rect class="b" x="334" y="0" width="44" height="34"/><text class="t" x="356" y="17">11</text>
+      <rect class="b" x="388" y="0" width="44" height="34"/><text class="t" x="410" y="17">14</text>
+    </g>
+    <g transform="translate(0,260)">
+      <rect class="b" x="10" y="0" width="44" height="34" style="fill:#e3f1e8"/><text class="t" x="32" y="17">3</text>
+      <rect class="b" x="64" y="0" width="44" height="34" style="fill:#e3f1e8"/><text class="t" x="86" y="17">4</text>
+      <rect class="b" x="118" y="0" width="44" height="34" style="fill:#e3f1e8"/><text class="t" x="140" y="17">11</text>
+      <rect class="b" x="172" y="0" width="44" height="34" style="fill:#e3f1e8"/><text class="t" x="194" y="17">11</text>
+      <rect class="b" x="226" y="0" width="44" height="34" style="fill:#e3f1e8"/><text class="t" x="248" y="17">15</text>
+      <rect class="b" x="280" y="0" width="44" height="34" style="fill:#e3f1e8"/><text class="t" x="302" y="17">16</text>
+      <rect class="b" x="334" y="0" width="44" height="34" style="fill:#e3f1e8"/><text class="t" x="356" y="17">22</text>
+      <rect class="b" x="388" y="0" width="44" height="34" style="fill:#e3f1e8"/><text class="t" x="410" y="17">25</text>
+    </g>
+  </g>
+  <g class="a">
+    <path d="M32 54 L86 100"/><path d="M86 54 L140 100"/><path d="M140 54 L194 100"/><path d="M194 54 L248 100"/><path d="M248 54 L302 100"/><path d="M302 54 L356 100"/><path d="M356 54 L410 100"/>
+    <path d="M32 134 L140 180"/><path d="M86 134 L194 180"/><path d="M140 134 L248 180"/><path d="M194 134 L302 180"/><path d="M248 134 L356 180"/><path d="M302 134 L410 180"/>
+    <path d="M32 214 L248 260"/><path d="M86 214 L302 260"/><path d="M140 214 L356 260"/><path d="M194 214 L410 260"/>
+  </g>
+  <text class="r" x="445" y="82">+1 atrás</text>
+  <text class="r" x="445" y="162">+2 atrás</text>
+  <text class="r" x="445" y="242">+4 atrás</text>
+</svg>
+```
+:::
+::: {.column width="42%"}
+**Hillis y Steele**: en el paso $k$, cada elemento suma el de $2^k$ lugares atrás.
+
+- $\log_2 N$ pasos.
+- Trabajo $N \log_2 N$: más que en serie.
+- Hay variantes con trabajo $\propto N$ (Blelloch).
+
+Dentro de un **warp** es perfecto: 5 pasos con `__shfl_up_sync`.
+:::
+:::
+
+## Scan en un warp y en un bloque
+
+``` cpp
+__device__ int scan_warp(int v) {
+    int lane = threadIdx.x & 31;
+    for (int d = 1; d < 32; d <<= 1) {
+        int t = __shfl_up_sync(0xffffffff, v, d);   // el valor de d lugares atrás
+        if (lane >= d) v += t;
+    }
+    return v;
+}
+```
+
+Un bloque de 256 hilos son 8 warps:
+
+1. cada warp escanea lo suyo;
+2. el último hilo de cada warp anota su total en compartida;
+3. el warp 0 escanea esos 8 totales;
+4. cada warp le suma el total de los warps anteriores.
+
+Es lo mismo que la reducción del encuentro 3, pero guardando los resultados parciales.
+
+## Muchos bloques: tres pasadas
+
+Cada bloque se encarga de un **tramo** contiguo de $x$:
+
+1. **reducir**: cada bloque suma su tramo → un arreglo de sumas (unas cientos);
+2. **escanear las sumas** con un solo bloque → el desplazamiento de cada tramo;
+3. **escanear** cada tramo, sumándole su desplazamiento.
+
+. . .
+
+Tráfico de memoria: se lee $x$ **dos veces** y se escribe $y$ una: $12N$ bytes, contra $8N$ de una copia. Techo: **2/3 del de una copia**.
+
+. . .
+
+**CUB lo hace en una sola pasada** (*decoupled look-back*): cada bloque publica su suma apenas la tiene y mira la de los bloques anteriores, sin esperar a que terminen todos.
+
+# Compactación {background-color="#0f3d26"}
+
+## Quedarse con los que cumplen
+
+Partículas dentro de un radio, caminantes que siguen vivos, elementos no nulos…
+
+| $x$ | 3 | 7 | 1 | 8 | 2 | 9 | 5 | 4 |
+|---|---|---|---|---|---|---|---|---|
+| ¿$x \ge 5$? | 0 | 1 | 0 | 1 | 0 | 1 | 1 | 0 |
+| scan exclusivo | 0 | 0 | 1 | 1 | 2 | 2 | 3 | 4 |
+
+Cada elemento que cumple se escribe en la posición que le da el scan: `y = {7, 8, 9, 5}`.
+
+**Conserva el orden.** Es lo que hacen `thrust::copy_if` y `cub::DeviceSelect::If`.
+
+. . .
+
+Si el orden no importa, hay un atajo: un **contador** global con `atomicAdd`.
+
+## Atómicos: uno por hilo o uno por warp
+
+``` cpp
+// c1: cada hilo que cumple pide un lugar: millones de atómicos sobre UNA dirección
+if (i < n && x[i] >= umbral) y[atomicAdd(cuenta, 1)] = x[i];
+```
+
+. . .
+
+``` cpp
+// c2: el warp vota y un solo hilo pide lugar para todos
+unsigned votos = __ballot_sync(0xffffffff, cumple);     // bit k = ¿cumple el hilo k?
+int lider = __ffs(votos) - 1;                            // el primero que cumple
+int base;
+if (lane == lider) base = atomicAdd(cuenta, __popc(votos));   // cuántos cumplen
+base = __shfl_sync(0xffffffff, base, lider);
+if (cumple) y[base + __popc(votos & ((1u << lane) - 1))] = v; // cuántos antes que yo
+```
+
+Hasta 32 veces menos atómicos. Los compiladores modernos a veces lo hacen solos: **midan**.
+
+# Medir {background-color="#0f3d26"}
+
+## Manos a la obra
+
+``` bash
+nvcc -O3 -arch=native patrones.cu -o patrones
+./patrones          # N = 2^26
+./patrones 20
+```
+
+| Versión | ms | GB/s | % de la copia |
+|---|---|---|---|
+| hist atomic global (uniforme / concentrado) | | | |
+| hist privado en shared (uniforme / concentrado) | | | |
+| hist CUB | | | |
+| scan propio / Thrust / CUB | | | |
+| compactar atomic por hilo / por warp | | | |
+| compactar Thrust / CUB | | | |
+
+GB/s útiles: histograma $4N$, scan $8N$, compactación $4N + 4M$ bytes. Todo se verifica contra la CPU.
+
+## Qué mirar
+
+- **Contención**: ¿cuánto pierde el histograma global con datos concentrados? ¿Y el privado?
+- **Scan propio**: ¿llega a los 2/3 de la copia que predice el tráfico? ¿Cuánto le saca CUB?
+- **Compactación**: ¿se nota el voto del warp? ¿Cuánto cuesta conservar el orden?
+- **$N$ chico** ($2^{20}$): ¿quién gana ahora? ¿Por qué?
+- `nsys profile --stats=true ./patrones 24`: ¿cuántos kernels lanza cada versión de biblioteca?
+
+# Optimización {background-color="#0f3d26"}
+
+## ¿Por qué mi kernel es lento?
+
+Una lista para recorrer, en orden:
+
+1. ¿Lo limita la **memoria** o el **cómputo**? (roofline, encuentro 2). Comparar con la copia o con cuBLAS.
+2. ¿Los accesos son **coalescentes**? (encuentro 2)
+3. ¿Hay **suficientes hilos** en vuelo para esconder la latencia? → **ocupación**
+4. ¿Los warps **divergen**? (encuentro 3)
+5. ¿Hay **contención** en atómicos? (hoy)
+6. ¿Hay **conflictos de bancos** en compartida? → **transpuesta**
+7. ¿Es tan chico que domina el **lanzamiento**? (encuentro 1)
+
+La herramienta para contestar: **Nsight Compute** (`ncu`).
+
+## Ocupación: esconder la latencia
+
+Un acceso a memoria global tarda del orden de **medio microsegundo**. Para sostener el ancho de banda tiene que haber muchos bytes **en vuelo**:
+
+$$\text{bytes en vuelo} \approx B \times \text{latencia} \approx 760\ \text{GB/s} \times 0.5\ \mu\text{s} \approx 400\ \text{kB}$$
+
+Eso son unos 100 000 floats pedidos a la vez en una RTX 3080: muchos warps esperando por SM.
+
+. . .
+
+**Ocupación** = warps residentes en un SM / máximo posible. La limitan:
+
+- los **registros** por hilo (`nvcc -Xptxas -v` los informa);
+- la **memoria compartida** por bloque;
+- el máximo de **bloques** y de **hilos** por SM.
+
+`cudaOccupancyMaxActiveBlocksPerMultiprocessor` la calcula; `ncu --section Occupancy` también.
+
+## Medir la ocupación
+
+[`ocupacion.cu`](ocupacion.cu) lanza una copia de dos maneras:
+
+1. bloques de 32, 64, …, 1024 hilos;
+2. bloques de 256 hilos, **reservando** cada vez más compartida (que no usa).
+
+``` bash
+nvcc -O3 -arch=native ocupacion.cu -o ocupacion && ./ocupacion
+```
+
+- ¿Con qué ocupación se llega al techo de ancho de banda?
+- ¿Por qué con bloques de 32 hilos la ocupación es baja, aunque no use compartida?
+- Más ocupación **no siempre** es mejor: un kernel que hace mucho por hilo puede esconder la latencia con menos warps.
+
+## Bancos de memoria compartida
+
+La compartida está dividida en **32 bancos** de 4 bytes: la palabra $k$ está en el banco $k \bmod 32$.
+
+- Los 32 hilos de un warp leen 32 bancos distintos: **una** transacción.
+- Varios hilos leen **direcciones distintas del mismo banco**: se serializa (*conflicto*).
+
+. . .
+
+``` cpp
+__shared__ float tile[32][32];
+float v = tile[threadIdx.x][c];    // los 32 hilos: palabras c, c+32, c+64, ... → ¡todas en el mismo banco!
+```
+
+. . .
+
+``` cpp
+__shared__ float tile[32][33];     // una columna de relleno
+float v = tile[threadIdx.x][c];    // palabras c, c+33, c+66, ... → 32 bancos distintos
+```
+
+## La transpuesta: todo junto
+
+[`transpuesta.cu`](transpuesta.cu) transpone una matriz de $8192 \times 8192$. No hace cuentas: el techo es una copia.
+
+| Versión | Lee | Escribe | Compartida |
+|---|---|---|---|
+| copia (techo) | por filas | por filas | |
+| ingenua | por filas | **por columnas** | |
+| shared $32 \times 32$ | por filas | por filas | **conflictos** al leer el tile |
+| shared $32 \times 33$ | por filas | por filas | sin conflictos |
+
+``` bash
+nvcc -O3 -arch=native transpuesta.cu -o transpuesta && ./transpuesta
+ncu --metrics l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_ld.sum -k regex:tr_ ./transpuesta 12
+```
+
+`ncu` cuenta los conflictos, pero en el tiempo pueden casi no notarse: si el kernel sigue limitado por la memoria global, la compartida tiene margen para esconderlos.
+
+## Nsight Compute
+
+``` bash
+ncu --section SpeedOfLight ./prog                  # ¿qué % del pico de memoria y de cómputo?
+ncu --section MemoryWorkloadAnalysis ./prog        # tráfico por nivel: L1, L2, memoria
+ncu --section Occupancy ./prog                     # teórica y alcanzada, y qué la limita
+ncu --section WarpStateStats ./prog                # ¿en qué esperan los warps?
+ncu --set full -o informe ./prog                   # todo, para abrir en la interfaz gráfica
+```
+
+- Con `-k nombre` se elige el kernel; con `-c 1`, una sola llamada.
+- `ncu` repite cada kernel muchas veces: el programa corre **mucho** más lento.
+- Si dice que no tiene permiso para leer los contadores (`ERR_NVGPUCTRPERM`), en el cluster hay que pedirlo. En Colab puede pasar lo mismo.
+
+## Medición en serio: del Colab al cluster
+
+``` bash
+cd clases/04-patrones/cluster
+sbatch job_slurm.sh                 # con SGE: qsub job_sge.sh
+python graficar.py resultados/*.csv
+```
+
+**Solo desde el CAB** (no hay acceso desde afuera): lancen el job **en los últimos 15–20 minutos de la clase** y, antes de irse, copien `resultados/` a su máquina con `scp`.
+
+- `barrido.sh` barre $N = 2^{16} \dots 2^{26}$ con las 13 versiones de `patrones.cu` y la copia de referencia.
+- `graficar.py` dibuja GB/s vs $N$, un panel por patrón, con la copia como referencia.
+
+Detalles: [guía del cluster](../../cluster.qmd) y [plantilla del informe](https://github.com/droyktton/icnpg-curso/blob/main/plantillas/informe_performance.md).
+
+# Desde Python {background-color="#0f3d26"}
+
+## Los mismos patrones en CuPy
+
+``` python
+import cupy as cp
+x = cp.random.random(1 << 26, dtype=cp.float32)
+k = (x * 10).astype(cp.int32)
+
+h = cp.bincount((x * 256).astype(cp.int32), minlength=256)   # histograma
+y = cp.cumsum(k, dtype=cp.int32)                              # scan (sin dtype, sale en int64)
+z = k[k >= 5]                                                 # compactación
+```
+
+- Debajo hay kernels como los de hoy (CuPy usa CUB cuando puede).
+- `k[k >= 5]` no sabe de antemano cuántos elementos quedan: tiene que **sincronizar** con la CPU para reservar la salida.
+- Con `nsys` se ve qué lanza cada línea.
+
+## Para llevarse
+
+1. **Atómicos**: correctos y simples, pero la **contención** los serializa. Remedio: **privatizar** (por bloque, por warp).
+2. **Scan**: lo que parece secuencial se paraleliza en $\log N$ pasos. Es la pieza que dice **dónde escribir** en paralelo.
+3. **Compactación** = predicado + scan + escritura. Sin orden: un contador, mejor agregado por warp.
+4. Las bibliotecas (CUB, Thrust) hacen **una pasada** donde la versión simple hace tres.
+5. Para optimizar, **medir primero**: roofline, coalescencia, ocupación, divergencia, contención, bancos. `ncu` contesta cada pregunta.
+
+## Tarea
+
+1. **Informe de performance** (se mide en clase, se escribe en casa, se discute la clase siguiente): barrido de `patrones.cu` en Colab y en una GPU del cluster, con la [plantilla](https://github.com/droyktton/icnpg-curso/blob/main/plantillas/informe_performance.md). Incluyan `transpuesta` y `ocupacion` en al menos una GPU.
+2. **Compactación ordenada propia**: con el scan de tres pasadas, escribir predicado + scan exclusivo + escritura. Comparar con Thrust.
+3. **Histograma de 65536 cajas**: la versión privada no entra en compartida (lo vieron en clase). Propongan y midan una alternativa: contadores de 16 bits, varias pasadas por rangos de cajas, o atómicos globales.
+4. **$g(r)$**: función de distribución radial de $N$ partículas al azar en una caja periódica (histograma de las $N^2/2$ distancias). ¿Dónde está la contención?
+
+## Referencias
+
+- Hwu, Kirk, El Hajj, *Programming Massively Parallel Processors*, 4ª ed.: cap. 5 (memoria y localidad), 6 (consideraciones de performance), 9 (histograma) y 11 (scan).
+- M. Harris, S. Sengupta, J. Owens, "Parallel Prefix Sum (Scan) with CUDA", *GPU Gems 3*, cap. 39 (2007).
+- D. Merrill, M. Garland, "Single-pass Parallel Prefix Scan with Decoupled Look-back", NVIDIA (2016).
+- M. Harris, "An Efficient Matrix Transpose in CUDA C/C++", blog de NVIDIA.
+- A. Adinets, "Optimized Filtering with Warp-Aggregated Atomics", blog de NVIDIA.
+- [Nsight Compute: guía de uso](https://docs.nvidia.com/nsight-compute/) y [CUB](https://nvidia.github.io/cccl/cub/).

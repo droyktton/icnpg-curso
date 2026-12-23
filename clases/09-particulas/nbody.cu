@@ -261,7 +261,7 @@ int main(int argc, char** argv) {
     CUDA_CHECK(cudaFree(dc));
 
     if (!g_csv)
-        printf("\nGFLOP/s con %g FLOPs por interacción; el pico FP32 lo da ./propiedades (clase 1).\n",
+        printf("\nGFLOP/s con %g FLOPs por interacción; el pico FP32 lo da ./propiedades (encuentro 1).\n",
                FLOPS_POR_INTERACCION);
     CUDA_CHECK(cudaFree(dpos));
     CUDA_CHECK(cudaFree(dacel));

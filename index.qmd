@@ -4,7 +4,7 @@ subtitle: "ICNPG · 64 horas · teoría y práctica"
 ---
 
 Curso de programación paralela en GPUs con el modelo de CUDA, orientado a estudiantes
-de física e ingeniería. Cada clase tiene sus slides y su código en la carpeta
+de física e ingeniería. Cada encuentro tiene sus slides, un notebook de Colab y su código en la carpeta
 [`clases/`](https://github.com/droyktton/icnpg-curso/tree/main/clases).
 
 ## Cronograma
@@ -13,13 +13,13 @@ de física e ingeniería. Cada clase tiene sus slides y su código en la carpeta
 
 | # | Encuentro | Material |
 |---|---|---|
-| 1 | GPUs y el primer kernel | [clase 1](clases/01-primer-kernel/index.html) |
-| 2 | Grillas 2D y memoria compartida | [clase 2](clases/02-matrices/index.html) |
-| 3 | Taller del cluster (½) · Reducción en paralelo | [taller](clases/taller-cluster/index.html) *(borrador)* · [clase 3](clases/03-reduccion/index.html) |
-| 4 | Patrones paralelos (histograma, scan, compactación) · Optimización y perfilado | [encuentro 4](clases/07-patrones/index.html) |
-| 5 | Números aleatorios y Monte Carlo · el modelo de Ising | [clase 4](clases/04-aleatorios/index.html) |
-| 6 | Thrust: algoritmos y fusión | [clase 5](clases/05-thrust/index.html) |
-| 7 | Fancy iterators y ensambles de EDOs | [clase 6](clases/06-thrust-iteradores/index.html) |
+| 1 | GPUs y el primer kernel | [encuentro 1](clases/01-primer-kernel/index.html) |
+| 2 | Grillas 2D y memoria compartida | [encuentro 2](clases/02-matrices/index.html) |
+| 3 | Taller del cluster (½) · Reducción en paralelo | [taller](clases/03-taller-cluster/index.html) *(borrador)* · [encuentro 3](clases/03-reduccion/index.html) |
+| 4 | Patrones paralelos (histograma, scan, compactación) · Optimización y perfilado | [encuentro 4](clases/04-patrones/index.html) |
+| 5 | Números aleatorios y Monte Carlo · el modelo de Ising | [encuentro 5](clases/05-aleatorios/index.html) |
+| 6 | Thrust: algoritmos y fusión | [encuentro 6](clases/06-thrust/index.html) |
+| 7 | Fancy iterators y ensambles de EDOs | [encuentro 7](clases/07-thrust-iteradores/index.html) |
 | 8 | Streams y concurrencia · Python en GPU con CuPy | [encuentro 8](clases/08-python-streams/index.html) *(borrador)* |
 | 9 | Dinámica molecular y N cuerpos · Dinámica estocástica (Langevin) | [encuentro 9](clases/09-particulas/index.html) *(borrador)* |
 | 10 | EDPs y FFT: stencils, cuFFT, métodos espectrales | [encuentro 10](clases/10-edps-fft/index.html) *(borrador)* |
@@ -32,25 +32,23 @@ de física e ingeniería. Cada clase tiene sus slides y su código en la carpeta
 
 **Evaluación**: 80 % de asistencia, participación en clase (ejercicios e informes de performance) y un [proyecto propio](proyecto.qmd) (versión serial y versión GPU, comparadas) con su charla, con el código documentado para que corra en el cluster.
 
-## Material por clase
+## Material por encuentro
 
-| Clase | Tema | Slides | Código | Colab | Cluster |
+| Encuentro | Tema | Slides | Código | Colab | Cluster |
 |---|---|---|---|---|---|
 | 1 | GPUs y el primer kernel | [slides](clases/01-primer-kernel/index.html) | [`suma.cu`](https://github.com/droyktton/icnpg-curso/blob/main/clases/01-primer-kernel/suma.cu) | [notebook](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/01-primer-kernel/suma.ipynb) | [barrido](https://github.com/droyktton/icnpg-curso/tree/main/clases/01-primer-kernel/cluster) |
 | 2 | Grillas 2D y memoria compartida | [slides](clases/02-matrices/index.html) | [`matmul.cu`](https://github.com/droyktton/icnpg-curso/blob/main/clases/02-matrices/matmul.cu) | [notebook](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/02-matrices/matmul.ipynb) | [barrido](https://github.com/droyktton/icnpg-curso/tree/main/clases/02-matrices/cluster) |
-| 3 | Reducción en paralelo | [slides](clases/03-reduccion/index.html) | [`reduccion.cu`](https://github.com/droyktton/icnpg-curso/blob/main/clases/03-reduccion/reduccion.cu) | [notebook](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/03-reduccion/reduccion.ipynb) | [barrido](https://github.com/droyktton/icnpg-curso/tree/main/clases/03-reduccion/cluster) |
-| 4 | Números aleatorios, Monte Carlo e Ising | [slides](clases/04-aleatorios/index.html) | [`aleatorios.cu`](https://github.com/droyktton/icnpg-curso/blob/main/clases/04-aleatorios/aleatorios.cu), [`ising.cu`](https://github.com/droyktton/icnpg-curso/blob/main/clases/04-aleatorios/ising.cu) | [notebook](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/04-aleatorios/aleatorios.ipynb) | [barrido](https://github.com/droyktton/icnpg-curso/tree/main/clases/04-aleatorios/cluster) |
-| 5 | Thrust: algoritmos y fusión | [slides](clases/05-thrust/index.html) | [`fusion.cu`](https://github.com/droyktton/icnpg-curso/blob/main/clases/05-thrust/fusion.cu) | [notebook](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/05-thrust/fusion.ipynb) | [barrido](https://github.com/droyktton/icnpg-curso/tree/main/clases/05-thrust/cluster) |
-| 6 | Fancy iterators y ensambles de EDOs | [slides](clases/06-thrust-iteradores/index.html) | [`sir.cu`](https://github.com/droyktton/icnpg-curso/blob/main/clases/06-thrust-iteradores/sir.cu) | [notebook](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/06-thrust-iteradores/sir.ipynb) | [barrido](https://github.com/droyktton/icnpg-curso/tree/main/clases/06-thrust-iteradores/cluster) |
-| 7 | Patrones paralelos y optimización | [slides](clases/07-patrones/index.html) | [`patrones.cu`](https://github.com/droyktton/icnpg-curso/blob/main/clases/07-patrones/patrones.cu) | [notebook](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/07-patrones/patrones.ipynb) | [barrido](https://github.com/droyktton/icnpg-curso/tree/main/clases/07-patrones/cluster) |
+| 3 | Taller del cluster · Reducción en paralelo | [taller](clases/03-taller-cluster/index.html) · [slides](clases/03-reduccion/index.html) | [`reduccion.cu`](https://github.com/droyktton/icnpg-curso/blob/main/clases/03-reduccion/reduccion.cu) | [notebook](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/03-reduccion/reduccion.ipynb) | [barrido](https://github.com/droyktton/icnpg-curso/tree/main/clases/03-reduccion/cluster) |
+| 4 | Patrones paralelos y optimización | [slides](clases/04-patrones/index.html) | [`patrones.cu`](https://github.com/droyktton/icnpg-curso/blob/main/clases/04-patrones/patrones.cu) | [notebook](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/04-patrones/patrones.ipynb) | [barrido](https://github.com/droyktton/icnpg-curso/tree/main/clases/04-patrones/cluster) |
+| 5 | Números aleatorios, Monte Carlo e Ising | [slides](clases/05-aleatorios/index.html) | [`aleatorios.cu`](https://github.com/droyktton/icnpg-curso/blob/main/clases/05-aleatorios/aleatorios.cu), [`ising.cu`](https://github.com/droyktton/icnpg-curso/blob/main/clases/05-aleatorios/ising.cu) | [notebook](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/05-aleatorios/aleatorios.ipynb) | [barrido](https://github.com/droyktton/icnpg-curso/tree/main/clases/05-aleatorios/cluster) |
+| 6 | Thrust: algoritmos y fusión | [slides](clases/06-thrust/index.html) | [`fusion.cu`](https://github.com/droyktton/icnpg-curso/blob/main/clases/06-thrust/fusion.cu) | [notebook](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/06-thrust/fusion.ipynb) | [barrido](https://github.com/droyktton/icnpg-curso/tree/main/clases/06-thrust/cluster) |
+| 7 | Fancy iterators y ensambles de EDOs | [slides](clases/07-thrust-iteradores/index.html) | [`sir.cu`](https://github.com/droyktton/icnpg-curso/blob/main/clases/07-thrust-iteradores/sir.cu) | [notebook](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/07-thrust-iteradores/sir.ipynb) | [barrido](https://github.com/droyktton/icnpg-curso/tree/main/clases/07-thrust-iteradores/cluster) |
 | 8 | Streams y Python en la GPU (CuPy) *(borrador)* | [slides](clases/08-python-streams/index.html) | [`streams.cu`](https://github.com/droyktton/icnpg-curso/blob/main/clases/08-python-streams/streams.cu), [`cupy_medir.py`](https://github.com/droyktton/icnpg-curso/blob/main/clases/08-python-streams/cupy_medir.py) | [notebook](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/08-python-streams/python_streams.ipynb) | [barrido](https://github.com/droyktton/icnpg-curso/tree/main/clases/08-python-streams/cluster) |
 | 9 | Partículas: N cuerpos, dinámica molecular y Langevin *(borrador)* | [slides](clases/09-particulas/index.html) | [`nbody.cu`](https://github.com/droyktton/icnpg-curso/blob/main/clases/09-particulas/nbody.cu), [`md.cu`](https://github.com/droyktton/icnpg-curso/blob/main/clases/09-particulas/md.cu) | [notebook](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/09-particulas/particulas.ipynb) | [barrido](https://github.com/droyktton/icnpg-curso/tree/main/clases/09-particulas/cluster) |
 | 10 | EDPs y FFT: esténciles, cuFFT, Cahn–Hilliard *(borrador)* | [slides](clases/10-edps-fft/index.html) | [`calor.cu`](https://github.com/droyktton/icnpg-curso/blob/main/clases/10-edps-fft/calor.cu), [`fft_medir.py`](https://github.com/droyktton/icnpg-curso/blob/main/clases/10-edps-fft/fft_medir.py) | [notebook](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/10-edps-fft/edps_fft.ipynb) | [barrido](https://github.com/droyktton/icnpg-curso/tree/main/clases/10-edps-fft/cluster) |
 | 11 | Álgebra lineal densa y rala *(borrador)* | [slides](clases/11-algebra-lineal/index.html) | [`spmv.cu`](https://github.com/droyktton/icnpg-curso/blob/main/clases/11-algebra-lineal/spmv.cu), [`densa_medir.py`](https://github.com/droyktton/icnpg-curso/blob/main/clases/11-algebra-lineal/densa_medir.py) | [notebook](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/11-algebra-lineal/algebra_lineal.ipynb) | [barrido](https://github.com/droyktton/icnpg-curso/tree/main/clases/11-algebra-lineal/cluster) |
 | 12 | Las GPUs y el aprendizaje profundo *(borrador)* | [slides](clases/12-gpus-dl/index.html) | [`dl_medir.py`](https://github.com/droyktton/icnpg-curso/blob/main/clases/12-gpus-dl/dl_medir.py) | [notebook](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/12-gpus-dl/gpus_dl.ipynb) | [roofline](https://github.com/droyktton/icnpg-curso/tree/main/clases/12-gpus-dl/cluster) |
 | 13 | Una red neuronal desde cero, y autograd *(borrador)* | [slides](clases/13-red-desde-cero/index.html) | [`mlp.cu`](https://github.com/droyktton/icnpg-curso/blob/main/clases/13-red-desde-cero/mlp.cu) | [notebook](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/13-red-desde-cero/red_desde_cero.ipynb) | [barrido](https://github.com/droyktton/icnpg-curso/tree/main/clases/13-red-desde-cero/cluster) |
-
-*El resto de las clases se está migrando desde el material anterior.*
 
 ## Dónde correr
 

@@ -60,7 +60,7 @@ La GPU copia por DMA: lee la memoria de la CPU **sin pasar por la CPU**. Para es
 | `malloc` / `np.empty` (*pageable*) | el driver copia a un buffer fijado, y de ahí a la GPU | no |
 | `cudaMallocHost` / `cupyx.empty_pinned` | DMA directo | **sí** |
 
-- La copia desde memoria fijada es más rápida (lo vieron en la clase 1).
+- La copia desde memoria fijada es más rápida (lo vieron en el encuentro 1).
 - `cudaMemcpyAsync` desde memoria *pageable* funciona… pero **no es asíncrona**.
 - Fijar memoria es caro y le saca RAM al sistema: solo los buffers de las copias.
 
@@ -219,7 +219,7 @@ y = cp.exp(-0.5 * x * x) * cp.cos(3 * x) + 0.1 * x
 
 . . .
 
-Útiles: 2 arreglos (leer `x`, escribir `y`). Se mueven 19: **~10 veces** más tráfico. Como la cuenta está limitada por memoria (clase 1), va ~10 veces más lento de lo posible.
+Útiles: 2 arreglos (leer `x`, escribir `y`). Se mueven 19: **~10 veces** más tráfico. Como la cuenta está limitada por memoria (encuentro 1), va ~10 veces más lento de lo posible.
 
 ## Tres formas de hacer un solo kernel
 
@@ -261,7 +261,7 @@ Las tres llegan a ~la copia D2D. En el notebook: GB/s útiles de cada una.
 
 **`ElementwiseKernel`**: CuPy arma el kernel, la grilla, los tipos y el *broadcasting*. Se escribe solo qué hacer con **un** elemento. Con `raw` se puede leer cualquier índice (para esténciles).
 
-**`ReductionKernel`**: la reducción de la clase 3, en una línea. Ejemplo: energía cinética $\sum_i \frac12 v_i^2$, acumulada en `double`:
+**`ReductionKernel`**: la reducción del encuentro 3, en una línea. Ejemplo: energía cinética $\sum_i \frac12 v_i^2$, acumulada en `double`:
 
 ``` python
 ecin = cp.ReductionKernel(
@@ -401,7 +401,7 @@ Detalles: [guía del cluster](../../cluster.qmd) y [plantilla del informe](https
 ## Tarea
 
 1. **Informe de performance** (se mide en clase, se escribe en casa, se discute la clase siguiente): barrido de `streams.cu` y de `cupy_medir.py` en Colab y en una GPU del cluster, con la [plantilla](https://github.com/droyktton/icnpg-curso/blob/main/plantillas/informe_performance.md).
-2. **Juego de la Vida con memoria compartida**: tiles con halo (como en la clase 2). ¿Cuánto gana respecto de la versión en memoria global? Comparen con el techo.
+2. **Juego de la Vida con memoria compartida**: tiles con halo (como en el encuentro 2). ¿Cuánto gana respecto de la versión en memoria global? Comparen con el techo.
 3. **¿Cuándo valen la pena los streams?** Barran `iter` para $N = 2^{24}$ y grafiquen la ganancia de 8 streams respecto de la secuencial *pinned*. Comparen una GPU con 1 motor de copia y otra con 2.
 4. **Su código en la GPU**: lleven a CuPy un código propio de NumPy (de otra materia, o la versión serial del proyecto) y midan. ¿Qué parte domina? ¿Conviene fusionar?
 

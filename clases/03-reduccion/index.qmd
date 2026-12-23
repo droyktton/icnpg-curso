@@ -1,7 +1,7 @@
 ---
 title: "Reducción en paralelo"
 subtitle: "Del torneo de tenis a CUB"
-author: "ICNPG 2027 · Clase 3"
+author: "ICNPG 2027 · Encuentro 3"
 lang: es
 format:
   revealjs:

@@ -30,7 +30,7 @@ Según el programa de la materia, el código queda a disposición de otros usuar
 Una aceleración contra un código serial descuidado no dice nada. La versión serial tiene que:
 
 - estar compilada con optimización (`-O3`; en Python, NumPy vectorizado donde se pueda);
-- tener un orden de lazos y una estructura de datos razonables (recuerden la CPU i-k-j de la clase 2).
+- tener un orden de lazos y una estructura de datos razonables (recuerden la CPU i-k-j del encuentro 2).
 
 Informen la aceleración contra **un núcleo** y, si pueden, contra **todos los núcleos** del nodo (OpenMP, o NumPy/BLAS multihilo). Esa segunda comparación es la que importa para decidir si vale la pena usar una GPU.
 

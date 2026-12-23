@@ -1,4 +1,4 @@
-// reduccion.cu — ICNPG, clase 3: reducción en paralelo
+// reduccion.cu — ICNPG, encuentro 3: reducción en paralelo
 //
 // Suma N floats en la GPU con siete versiones, de la más ingenua a la de biblioteca,
 // y mide tiempo y ancho de banda efectivo de cada una.

@@ -134,7 +134,7 @@ MUFU.RSQ R14, R3
 
 ## Paso 4: tiles en memoria compartida
 
-Mismo truco que el matmul de la clase 2: el bloque carga un **tile** de posiciones y todos sus hilos lo usan.
+Mismo truco que el matmul del encuentro 2: el bloque carga un **tile** de posiciones y todos sus hilos lo usan.
 
 ``` cpp
 __shared__ float4 tile[BLOCK];
@@ -249,7 +249,7 @@ $$
 
 - Cada paso es un kernel de fuerzas (lo caro) y dos o tres kernels elemento a elemento (baratos, limitados por memoria).
 - Los datos **viven en la GPU** todo el tiempo: solo se traen a la CPU para escribir o medir cada tanto.
-- Medir algo (energía, temperatura) es una **reducción** (clase 3).
+- Medir algo (energía, temperatura) es una **reducción** (encuentro 3).
 
 # Dinámica molecular {background-color="#0f3d26"}
 

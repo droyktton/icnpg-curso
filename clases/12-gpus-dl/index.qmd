@@ -24,9 +24,9 @@ format:
 
 | Pregunta | Lo que ya vimos |
 |---|---|
-| ¿Qué cuenta hace una red? | GEMM (clase 2) |
-| ¿Por qué FP16, BF16, FP8? | precisión y techos de cómputo (clases 1 y 2) |
-| ¿Qué es FlashAttention? | tiles en compartida + una reducción en una pasada (clases 2 y 3) |
+| ¿Qué cuenta hace una red? | GEMM (encuentro 2) |
+| ¿Por qué FP16, BF16, FP8? | precisión y techos de cómputo (encuentros 1 y 2) |
+| ¿Qué es FlashAttention? | tiles en compartida + una reducción en una pasada (encuentros 2 y 3) |
 | ¿Por qué un LLM escribe a la velocidad que escribe? | el roofline: memoria vs cómputo |
 | ¿Por qué hacen falta miles de GPUs para entrenar? | contar FLOPs |
 
@@ -81,7 +81,7 @@ $$
 `dl_medir.py` lo mide: barre $B = 1 \dots 8192$ para una capa de $8192 \times 8192$.
 
 ::: {.notes}
-Este es el gráfico más importante de la clase: conecta con la clase 2 (roofline del matmul) y explica todo lo que viene en la parte de LLMs. El codo es pico de cómputo / ancho de banda. Con B chico la cuenta está limitada por leer W, que no depende de B: el tiempo casi no cambia entre B = 1 y B = 64, así que procesar 64 vectores cuesta lo mismo que procesar 1. Esto es la base del "batching" en servidores.
+Este es el gráfico más importante de la clase: conecta con el encuentro 2 (roofline del matmul) y explica todo lo que viene en la parte de LLMs. El codo es pico de cómputo / ancho de banda. Con B chico la cuenta está limitada por leer W, que no depende de B: el tiempo casi no cambia entre B = 1 y B = 64, así que procesar 64 vectores cuesta lo mismo que procesar 1. Esto es la base del "batching" en servidores.
 
 Los números de la tabla son de las hojas de datos (FP16 con acumulación en FP32, sin "sparsity"). En las GeForce (3080), NVIDIA limita a la mitad la tasa de FP16 con acumulación en FP32; en las de datacenter no. Por eso la 3080 tiene menos que la A100 aunque sea de la misma generación.
 :::
@@ -106,7 +106,7 @@ Los números de la tabla son de las hojas de datos (FP16 con acumulación en FP3
 ::: {.notes}
 El épsilon es la distancia de 1 al siguiente número representable: 2^-23 en FP32, 2^-10 en FP16, 2^-7 en BF16. La "precisión" relativa es del orden de épsilon/2.
 
-TF32 no es un formato para guardar: los datos están en FP32 y los Tensor Cores (desde Ampere) redondean la mantisa a 10 bits para multiplicar, y acumulan en FP32. En la clase 2 lo medimos: cuBLAS con TF32 en la laptop dio 27 TFLOP/s contra 9.8 en FP32, con error relativo ~1e-4.
+TF32 no es un formato para guardar: los datos están en FP32 y los Tensor Cores (desde Ampere) redondean la mantisa a 10 bits para multiplicar, y acumulan en FP32. En el encuentro 2 lo medimos: cuBLAS con TF32 en la laptop dio 27 TFLOP/s contra 9.8 en FP32, con error relativo ~1e-4.
 
 FP8: dos variantes, E4M3 (más precisión, para pesos y activaciones) y E5M2 (más rango, para gradientes). Desde Hopper (H100) y Ada (RTX 40xx). FP4: Blackwell. La tendencia es clara: cada generación agrega un formato más chico y duplica los FLOPs.
 
@@ -128,7 +128,7 @@ Una unidad dentro de cada SM que hace $D = A B + C$ con **matrices chicas** de u
 
 - El salto de FP32 a FP16 Tensor es de **8 a 15 veces**. Casi todo el silicio nuevo va ahí.
 - Se usan desde cuBLAS, cuDNN, CUTLASS (o en C++ con `wmma`). Sin GEMMs, no se usan.
-- **Precisión mixta**: multiplicar en pocos bits, **acumular en FP32**. Es la misma idea que sumar en `double` en la reducción de la clase 3.
+- **Precisión mixta**: multiplicar en pocos bits, **acumular en FP32**. Es la misma idea que sumar en `double` en la reducción del encuentro 3.
 
 ::: {.notes}
 Un Tensor Core no es un "núcleo" como un CUDA core: es una unidad de matriz. Desde CUDA C++ se programa con la API wmma (warp matrix multiply-accumulate): los 32 hilos de un warp cargan cooperativamente fragmentos de A, B y C y una instrucción hace el producto. No lo mostramos: en el encuentro 13 los Tensor Cores se usan a través de cuBLAS (TF32).
@@ -209,10 +209,10 @@ for bloque in bloques_de_la_fila:            # sj, vj: un pedazo de s y de V
 return o / l
 ```
 
-Es una **reducción** (clase 3) con una operación asociativa un poco más rara: combinar dos estados $(m, \ell, o)$. Se puede hacer en paralelo y por bloques.
+Es una **reducción** (encuentro 3) con una operación asociativa un poco más rara: combinar dos estados $(m, \ell, o)$. Se puede hacer en paralelo y por bloques.
 
 ::: {.notes}
-Este es el corazón conceptual. Recomiendo hacerlo en el pizarrón con dos bloques: tengo (m1, l1, o1) del primer bloque y (m2, l2, o2) del segundo; el combinado es m = max(m1, m2), l = l1 e^{m1-m} + l2 e^{m2-m}, o = o1 e^{m1-m} + o2 e^{m2-m}. Es asociativo, así que sirve para un árbol de reducción como en la clase 3, o para un scan.
+Este es el corazón conceptual. Recomiendo hacerlo en el pizarrón con dos bloques: tengo (m1, l1, o1) del primer bloque y (m2, l2, o2) del segundo; el combinado es m = max(m1, m2), l = l1 e^{m1-m} + l2 e^{m2-m}, o = o1 e^{m1-m} + o2 e^{m2-m}. Es asociativo, así que sirve para un árbol de reducción como en el encuentro 3, o para un scan.
 
 Referencia: Milakov y Gimelshein, "Online normalizer calculation for softmax" (2018), arXiv:1805.02867. En el notebook está la versión en NumPy y verifican que da igual que el softmax de una vez.
 :::
@@ -222,7 +222,7 @@ Referencia: Milakov y Gimelshein, "Online normalizer calculation for softmax" (2
 Con el softmax en una pasada, **nunca hace falta escribir $S$**:
 
 1. Cada bloque de hilos toma un **tile** de filas de $Q$ y lo deja en memoria compartida.
-2. Recorre $K$ y $V$ por tiles (como el matmul con tiles de la clase 2).
+2. Recorre $K$ y $V$ por tiles (como el matmul con tiles del encuentro 2).
 3. Para cada tile: $S_\text{tile} = Q_\text{tile} K_\text{tile}^\top$ en compartida/registros, actualiza $(m, \ell, o)$.
 4. Al final escribe $O$. **Nada de $N \times N$ en la memoria global.**
 
@@ -235,7 +235,7 @@ Con el softmax en una pasada, **nunca hace falta escribir $S$**:
 En PyTorch: `F.scaled_dot_product_attention(q, k, v)` elige la mejor implementación disponible.
 
 ::: {.notes}
-FlashAttention (Dao et al., 2022, arXiv:2205.14135) es exactamente la combinación de dos ideas del curso: tiles en memoria compartida (clase 2) y una reducción en una pasada (clase 3). El paper lo llama "IO-aware": optimiza el tráfico con la memoria, no los FLOPs. Es un buen ejemplo de que un algoritmo con los mismos FLOPs puede ser varias veces más rápido si mueve menos bytes, que es el mensaje de todo el curso.
+FlashAttention (Dao et al., 2022, arXiv:2205.14135) es exactamente la combinación de dos ideas del curso: tiles en memoria compartida (encuentro 2) y una reducción en una pasada (encuentro 3). El paper lo llama "IO-aware": optimiza el tráfico con la memoria, no los FLOPs. Es un buen ejemplo de que un algoritmo con los mismos FLOPs puede ser varias veces más rápido si mueve menos bytes, que es el mensaje de todo el curso.
 
 FlashAttention-2 (2023) mejora el reparto del trabajo entre warps; FlashAttention-3, para Hopper, usa las instrucciones asincrónicas de H100. En la T4, PyTorch usa otra implementación con la misma idea ("memory-efficient attention"), porque FlashAttention-2 requiere Ampere o posterior.
 

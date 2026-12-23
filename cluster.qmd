@@ -3,7 +3,7 @@ title: "Usar el cluster de GPUs"
 subtitle: "De Colab a una medición en serio"
 ---
 
-Para el primer contacto, ver las slides del [taller del cluster](clases/taller-cluster/index.html). Cada clase tiene dos etapas:
+Para el primer contacto, ver las slides del [taller del cluster](clases/03-taller-cluster/index.html). Cada clase tiene dos etapas:
 
 1. **Explorar en Colab**: el notebook de la clase corre en una T4 sin instalar nada.
 2. **Medir en el cluster**, en los últimos 15–20 minutos de la clase: el mismo código, con un barrido de tamaños, repeticiones y varias GPUs. Los scripts están en la carpeta `cluster/` de cada clase.

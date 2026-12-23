@@ -1,4 +1,4 @@
-// matmul.cu — ICNPG, clase 2: multiplicación de matrices, C = A B
+// matmul.cu — ICNPG, encuentro 2: multiplicación de matrices, C = A B
 //
 // Matrices cuadradas de N x N floats guardadas por filas (row-major). Cinco versiones:
 //   1. CPU, un núcleo, con el orden de lazos i-k-j            (solo hasta N = 1024)

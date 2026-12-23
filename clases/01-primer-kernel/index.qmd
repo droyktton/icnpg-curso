@@ -1,7 +1,7 @@
 ---
 title: "GPUs y el primer kernel"
 subtitle: "De la suma de vectores a la moraleja de las copias"
-author: "ICNPG 2027 · Clase 1"
+author: "ICNPG 2027 · Encuentro 1"
 lang: es
 format:
   revealjs:

@@ -218,7 +218,7 @@ int main(int argc, char** argv) {
     }, bytes, -1);
 
     if (!g_csv)
-        printf("\nEl pico de la memoria lo da ./propiedades (clase 1). Un paso espectral hace\n"
+        printf("\nEl pico de la memoria lo da ./propiedades (encuentro 1). Un paso espectral hace\n"
                "dos FFT de L² puntos: ¿cuántas veces lee y escribe la grilla?\n");
     cufftDestroy(ida);
     cufftDestroy(vuelta);

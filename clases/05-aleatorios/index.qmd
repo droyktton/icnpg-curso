@@ -1,0 +1,331 @@
+---
+aliases:
+  - ../04-aleatorios/index.html
+title: "Números aleatorios en paralelo"
+subtitle: "Monte Carlo con miles de hilos, y el modelo de Ising"
+author: "ICNPG 2027 · Encuentro 5"
+lang: es
+format:
+  revealjs:
+    theme: [default, ../../estilo/icnpg.scss]
+    slide-number: true
+    hash-type: number
+    code-copy: true
+    code-line-numbers: false
+    highlight-style: github
+    footer: "[← ICNPG 2027](../../index.html) · Introducción al Cálculo Numérico en Procesadores Gráficos"
+    transition: none
+    width: 1280
+    height: 720
+---
+
+## ¿Para qué?
+
+Monte Carlo aparece en toda la física computacional:
+
+- **Integrales** en muchas dimensiones: el error cae como $N^{-1/2}$ en cualquier dimensión
+- **Mecánica estadística**: Ising con Metropolis, un número aleatorio por spin y por paso
+- **Ecuaciones estocásticas**: Langevin, movimiento browniano, un ruido por partícula y por paso
+- **Transporte**: neutrones, fotones, rayos en un medio
+
+. . .
+
+En una GPU eso son **miles de millones de números por segundo**, generados por miles de hilos a la vez. Hay que hacerlo rápido **y** sin arruinar la estadística.
+
+## El ejemplo de hoy: $\pi$ con dardos
+
+Tirar $N$ puntos uniformes en $[0,1)^2$ y contar los que caen en el cuarto de círculo:
+
+$$\hat\pi = 4\,\frac{\#\{x^2+y^2<1\}}{N}, \qquad \sigma_{\hat\pi} = 4\sqrt{\frac{p(1-p)}{N}}, \quad p = \frac{\pi}{4}$$
+
+- Cada punto es **independiente**: paralelismo perfecto.
+- Al final hay que **contar**: una reducción (encuentro 3).
+- Sabemos la respuesta: podemos verificar que el generador **no miente**.
+
+# Generadores {background-color="#0f3d26"}
+
+## Un generador pseudoaleatorio es una función
+
+$$s_{k+1} = f(s_k), \qquad u_k = g(s_k) \in [0, 1)$$
+
+- **Estado** $s$: de 64 bits a varios KB.
+- **Período**: cuántos números antes de repetir (XORWOW $\approx 2^{192}$, MRG32k3a $\approx 2^{191}$).
+- **Calidad**: pasar baterías de tests estadísticos (BigCrush de TestU01).
+- **Velocidad**: cuántas operaciones por número.
+
+. . .
+
+`rand()` de C no sirve: período corto, mala calidad, y un único estado global que comparten todos los hilos.
+
+## El problema en paralelo
+
+Miles de hilos necesitan números **independientes**. Tres opciones:
+
+1. **Un generador compartido**: los hilos se pelean por el estado. Lento y no reproducible.
+2. **Una semilla distinta por hilo**: rápido, pero nada garantiza que las secuencias no se solapen o estén correlacionadas.
+3. **Una sola secuencia larguísima, partida en pedazos**: cada hilo usa una **subsecuencia** que no se solapa con las otras.
+
+. . .
+
+cuRAND hace la opción 3: `curand_init(semilla, id_hilo, 0, &estado)`.
+
+Para XORWOW, la subsecuencia `id` empieza $\text{id} \times 2^{67}$ números más adelante: hay que **saltar** hasta ahí, y eso cuesta.
+
+## Generadores *counter-based*
+
+Otra idea (Salmon et al., 2011): **no tener estado**.
+
+$$u = f_\text{clave}(\text{contador})$$
+
+- $f$ es una función de mezcla tipo cifrado (Philox: 10 rondas de multiplicaciones y XOR).
+- **Clave** = semilla. **Contador** = lo que identifica al número: índice de partícula, paso de tiempo, ...
+- Saltar a cualquier lugar es **gratis**: basta con cambiar el contador.
+- El número $i$ es siempre el mismo, **sin importar cuántos hilos haya ni cómo sea la grilla**: resultados reproducibles en cualquier GPU.
+
+. . .
+
+Philox4x32-10 está en cuRAND, en Random123, en PyTorch (en GPU) y en TensorFlow; NumPy trae la variante 4×64 (`np.random.Philox`). JAX usa Threefry, otro generador del mismo artículo.
+
+## Los generadores de cuRAND
+
+| Generador | Tipo | Estado | Comentario |
+|---|---|---|---|
+| XORWOW | xorshift | 48 B | el de *default*; `curand_init` con subsecuencias es caro |
+| MRG32k3a | recursivo múltiple | 48 B | muy buena calidad, más lento |
+| MTGP32 | Mersenne Twister | grande, por bloque | un generador por bloque, no por hilo |
+| Philox4x32-10 | counter-based | 64 B | rápido, saltos gratis, 4 números por llamada |
+| Sobol | cuasi-aleatorio | — | cubre el espacio en forma uniforme; para integrar |
+
+# Dos APIs {background-color="#0f3d26"}
+
+## API de host: la biblioteca llena un arreglo
+
+``` cpp
+#include <curand.h>
+
+curandGenerator_t gen;
+curandCreateGenerator(&gen, CURAND_RNG_PSEUDO_PHILOX4_32_10);
+curandSetPseudoRandomGeneratorSeed(gen, 12345ULL);
+
+curandGenerateUniform(gen, d_xy, 2 * N);   // 2N floats en memoria global
+contar<<<bloques, 256>>>(d_xy, N, d_aciertos);   // y otro kernel los lee
+```
+
+- Fácil, y los números son de buena calidad.
+- Pero cada número se **escribe** y se **lee** de la memoria global: 16 bytes por punto.
+- Del mismo estilo: `cupy.random`, `torch.rand`, `jax.random`.
+
+## API de device: cada hilo tiene su generador
+
+``` cpp
+#include <curand_kernel.h>
+
+__global__ void pi_device(long long n, unsigned long long* aciertos) {
+    int id = blockIdx.x * blockDim.x + threadIdx.x;
+    curandStatePhilox4_32_10_t st;
+    curand_init(SEMILLA, id, 0, &st);          // subsecuencia = id del hilo
+    unsigned int mios = 0;
+    for (long long i = id; i < n; i += blockDim.x * gridDim.x) {
+        float x = curand_uniform(&st);
+        float y = curand_uniform(&st);
+        mios += (x * x + y * y < 1.0f);
+    }
+    sumar_aciertos(mios, aciertos);            // shuffle + atomicAdd, como en el encuentro 3
+}
+```
+
+Los números nacen y mueren **en registros**: nada pasa por la memoria global.
+
+## Estado persistente
+
+En una simulación el generador se usa en **muchos pasos**. Se inicializa una vez y se guarda:
+
+``` cpp
+__global__ void init(curandState* estados) {            // una sola vez
+    int id = blockIdx.x * blockDim.x + threadIdx.x;
+    curand_init(SEMILLA, id, 0, &estados[id]);
+}
+
+__global__ void paso(curandState* estados, ...) {        // en cada paso
+    int id = blockIdx.x * blockDim.x + threadIdx.x;
+    curandState st = estados[id];                       // memoria -> registros
+    ... usar curand_uniform(&st) ...
+    estados[id] = st;                                   // registros -> memoria
+}
+```
+
+El estado de XORWOW son 48 bytes por hilo: se lee y se escribe una vez por lanzamiento, no una vez por número.
+
+## Sin estado: Philox como función
+
+``` cpp
+__global__ void pi_philox(long long n, unsigned long long* aciertos) {
+    const uint2 clave = make_uint2(SEMILLA, SEMILLA >> 32);
+    unsigned int mios = 0;
+    for (long long j = blockIdx.x * blockDim.x + threadIdx.x; j < n / 2;
+         j += blockDim.x * gridDim.x) {
+        uint4 ctr = make_uint4(j, j >> 32, 0, 0);       // contador = índice del par
+        uint4 r = curand_Philox4x32_10(ctr, clave);     // 4 enteros de 32 bits
+        mios += adentro(a_uniforme(r.x), a_uniforme(r.y));
+        mios += adentro(a_uniforme(r.z), a_uniforme(r.w));
+    }
+    sumar_aciertos(mios, aciertos);
+}
+```
+
+- No hay `curand_init` ni estado que guardar.
+- Para una simulación: contador = (partícula, paso de tiempo). El ruido de la partícula 17 en el paso 1000 es siempre el mismo.
+
+# Medir {background-color="#0f3d26"}
+
+## Siete versiones, una tabla
+
+``` bash
+nvcc -O3 -arch=native aleatorios.cu -o aleatorios -lcurand
+./aleatorios          # N = 2^26 puntos
+```
+
+En Colab: [abrir el notebook](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/05-aleatorios/aleatorios.ipynb).
+
+| Versión | Tiempo (ms) | Gpuntos/s | $(\hat\pi-\pi)/\sigma$ |
+|---|---|---|---|
+| host XORWOW / MRG32k3a / Philox | | | |
+| device XORWOW (init en el kernel) | | | |
+| device XORWOW (estado guardado) | | | |
+| device Philox (init en el kernel) | | | |
+| Philox sin estado | | | |
+
+¿Por qué la API de host es más lenta que generar en el kernel? ¿Qué la limita: el cómputo o la memoria?
+
+## Qué mirar
+
+- **API de host**: 16 bytes por punto por la memoria. Con el pico del encuentro 3, ¿cuántos puntos por segundo como máximo?
+- **XORWOW con init en el kernel**: el salto a la subsecuencia domina. ¿Cuánto cambia si se guarda el estado?
+- **Philox**: más cuentas por número, pero init casi gratis y 4 números por llamada. ¿Le gana a XORWOW con estado guardado? Con $N$ chico, ¿qué piso de tiempo pone leer y escribir 48 B de estado por hilo?
+- **Estadística**: $|\hat\pi-\pi|/\sigma$ tiene que ser de orden 1, con **todos** los generadores. Si da 10, hay un bug.
+
+. . .
+
+Moraleja: generar los números **donde se usan** (fusión) gana siempre que la cuenta sea simple. Es la misma lección del encuentro 3: la memoria es el cuello de botella.
+
+# Ising {background-color="#0f3d26"}
+
+## Metropolis en un tablero de ajedrez
+
+$E = -\sum_{\langle ij\rangle} s_i s_j$, $s_i = \pm 1$, en una red de $L \times L$. Metropolis: proponer $s_i \to -s_i$ y aceptar con probabilidad $\min(1, e^{-\Delta E / T})$, con $\Delta E = 2 s_i \sum_{j\,\text{vecino}} s_j$.
+
+- Dos **vecinos** no se pueden actualizar a la vez: cada uno cambia el $\Delta E$ del otro (y se rompe el balance detallado).
+- Pero los sitios "blancos" de un tablero de ajedrez solo tienen vecinos "negros": **todos los blancos en paralelo**, después todos los negros.
+- Un barrido: $L^2$ propuestas y **$L^2$ números aleatorios** (con $L = 8192$, 67 millones). $\Delta E \in \{-8, -4, 0, 4, 8\}$: solo hacen falta dos exponenciales.
+
+```{=html}
+<img src="ising.png" style="height:170px; display:block; margin:8px auto 0 auto">
+```
+
+## El kernel: Philox con contador (sitio, barrido, color)
+
+``` cpp
+__global__ void medio_barrido_philox(int8_t* s, int L, int c, unsigned b, float p2, float p4) {
+    for (long long k = blockIdx.x * blockDim.x + threadIdx.x; k < L * L / 2; k += paso) {
+        int x, y;
+        sitio(k, L, c, x, y);                          // k-ésimo sitio del color c
+        int h = campo(s, x, y, L);                     // s_i · (suma de los 4 vecinos)
+        uint4 r = curand_Philox4x32_10(make_uint4(k, k >> 32, b, c), clave);
+        if (h <= 0 || a_uniforme(r.x) < (h == 2 ? p2 : p4))   // p2 = e^{-4/T}, p4 = e^{-8/T}
+            s[y * L + x] = -s[y * L + x];
+    }
+}
+```
+
+- El número que usa cada sitio en cada barrido está **fijo**: la simulación es la misma con cualquier grilla y en cualquier GPU.
+- La otra versión de `ising.cu` usa XORWOW con estado guardado: depende de cuántos hilos haya.
+- Verificación: a $T = 2$, $|m|$ y $e$ contra la solución **exacta de Onsager** (1944): $|m| = 0.9113$, $e = -1.7456$.
+
+## Qué mirar en Ising
+
+``` bash
+nvcc -O3 -arch=native ising.cu -o ising
+./ising 13                         # L = 8192: CPU (solo hasta L = 1024), XORWOW, Philox
+./ising --sim 8 2.269 4000 10      # una simulación: m y e cada 10 barridos
+```
+
+- **Spins por ns**: ¿cuánto más rápida es la GPU? ¿Qué la limita: los números aleatorios, la memoria, la cuenta?
+- Philox da **4 números** por llamada y usamos uno. ¿Cómo usar los otros tres?
+- Cada spin es un `int8`, y en cada medio barrido se escribe **un sitio de cada dos**: ¿cuántos bytes útiles trae cada transacción de memoria?
+- **Física**: $m(T)$ y $e(T)$ contra Onsager en el notebook. Cerca de $T_c \approx 2.269$, el equilibrio tarda mucho (*critical slowing down*): de ahí los algoritmos de clusters (Swendsen–Wang, Wolff).
+
+## Medición en serio: del Colab al cluster
+
+``` bash
+cd clases/05-aleatorios/cluster
+sbatch job_slurm.sh                 # con SGE: qsub job_sge.sh
+python graficar.py resultados/*.csv
+```
+
+**Solo desde el CAB** (no hay acceso desde afuera): lancen el job **en los últimos 15–20 minutos de la clase** y, antes de irse, copien `resultados/` a su máquina con `scp`.
+
+- Barrido $N = 2^{14} \dots 2^{28}$ con 5 lotes de 10 lanzamientos por versión; después Ising con $L = 2^6 \dots 2^{13}$ (`PROG=ising`).
+- `barrido.png`: Gpuntos/s vs $N$, un panel por GPU. `error.png`: $|\hat\pi-\pi|$ vs $N$ contra $\sigma \propto N^{-1/2}$.
+- `ising.png`: spins actualizados por ns vs $L$.
+
+[Scripts](https://github.com/droyktton/icnpg-curso/tree/main/clases/05-aleatorios/cluster) · [Guía del cluster](../../cluster.qmd)
+
+# Desde Python {background-color="#0f3d26"}
+
+## CuPy y NumPy
+
+``` python
+import cupy as cp
+gen = cp.random.default_rng(12345)            # API de host: llena arreglos
+x = gen.random(n, dtype=cp.float32)
+y = gen.random(n, dtype=cp.float32)
+pi = 4 * int(cp.count_nonzero(x * x + y * y < 1)) / n
+```
+
+Cada operación es un kernel que escribe un temporal en memoria. Y cuidado con la forma: `(xy ** 2).sum(axis=1)` sobre un arreglo `(n, 2)` es **25× más lento** (reducir un eje de largo 2 es el peor caso).
+
+Para fusionar generación y uso, un kernel propio con `cp.RawKernel` e `#include <curand_kernel.h>` (en el notebook).
+
+. . .
+
+Philox es tan simple que se escribe en 15 líneas: en el notebook lo implementamos a mano dentro de un `RawKernel` y lo verificamos con los vectores de prueba de Random123.
+
+NumPy trae la variante de 64 bits (`np.random.Philox`, 4×64) para la CPU.
+
+## Buenas prácticas
+
+1. **Una semilla global** por corrida, guardada junto con los resultados.
+2. Independencia entre hilos por **subsecuencias** o **contadores**, no por semillas "distintas".
+3. **No reinicializar** el generador en cada paso con la misma semilla: se repiten los mismos números.
+4. Con estado: inicializar una vez y **guardarlo** entre lanzamientos.
+5. Para simulaciones reproducibles en cualquier GPU: **counter-based** con contador = (partícula, paso).
+6. Verificar siempre con un caso de **respuesta conocida**.
+
+## Para llevarse
+
+1. Monte Carlo en GPU = miles de generadores independientes, uno por hilo.
+2. Independencia: **subsecuencias** (XORWOW, MRG) o **contadores** (Philox).
+3. API de host: simple, pero paga dos viajes a memoria por número. API de device: los números nacen en registros.
+4. Counter-based: sin estado, saltos gratis y reproducible sin importar la grilla.
+5. Siempre verificar la estadística, no solo la velocidad: con una respuesta exacta ($\pi$, Onsager).
+6. **Ising**: el tablero de ajedrez convierte un algoritmo secuencial en dos mitades paralelas.
+
+## Tarea
+
+1. **Informe de performance** (se mide en clase, se escribe en casa, se discute el próximo encuentro) de $\pi$ (siete versiones) y de Ising, en Colab (T4) y en al menos una GPU del cluster, con `barrido.sh` y la [plantilla](https://github.com/droyktton/icnpg-curso/blob/main/plantillas/informe_performance.md). Incluir `error.png` e `ising.png`.
+2. **Caminantes al azar**: $M$ caminantes en 1D con pasos $\pm 1$, Philox sin estado con contador = (caminante, paso). Verificar $\langle x^2 \rangle = t$.
+3. **Integral en 5 dimensiones**: $\int_{[0,1]^5} e^{-|\mathbf{x}|^2}\, d^5x$ por Monte Carlo. ¿Cómo escala el error con $N$?
+4. Comparar `curand_normal` con Box-Muller a mano sobre `curand_Philox4x32_10`: velocidad y distribución.
+5. **Ising más rápido**: usar los 4 números de cada llamada a Philox (un hilo, 4 sitios). ¿Cuánto gana?
+
+## Referencias {.smaller}
+
+- [Documentación de cuRAND](https://docs.nvidia.com/cuda/curand/): API de host y de device.
+- J. K. Salmon, M. A. Moraes, R. O. Dror y D. E. Shaw, [*Parallel random numbers: as easy as 1, 2, 3*](https://doi.org/10.1145/2063384.2063405), SC'11 (2011). Philox y Random123.
+- P. L'Ecuyer y R. Simard, *TestU01: A C library for empirical testing of random number generators*, ACM TOMS 33 (2007).
+- [Random123](https://github.com/DEShawResearch/random123): la biblioteca original, para CPU y GPU.
+- [NumPy: bit generators](https://numpy.org/doc/stable/reference/random/bit_generators/index.html), incluido Philox.
+- W. Krauth, *Statistical Mechanics: Algorithms and Computations* (Oxford, 2006): Monte Carlo para física.
+- M. E. J. Newman y G. T. Barkema, *Monte Carlo Methods in Statistical Physics* (Oxford, 1999): Ising, Metropolis, algoritmos de clusters.
+- L. Onsager, "Crystal statistics. I. A two-dimensional model with an order-disorder transition", *Phys. Rev.* **65**, 117 (1944).
+- T. Preis, P. Virnau, W. Paul y J. J. Schneider, "GPU accelerated Monte Carlo simulation of the 2D and 3D Ising model", *J. Comput. Phys.* **228**, 4468 (2009).

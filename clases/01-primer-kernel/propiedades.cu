@@ -1,4 +1,4 @@
-// propiedades.cu — ICNPG, clase 1: ¿qué GPU tengo y cuánto puede dar?
+// propiedades.cu — ICNPG, encuentro 1: ¿qué GPU tengo y cuánto puede dar?
 //
 // Lista las GPUs visibles, sus propiedades y los dos números que vamos a usar todo el curso
 // como techo: el ancho de banda pico de la memoria y el pico de operaciones de punto flotante.

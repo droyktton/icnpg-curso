@@ -1,7 +1,7 @@
 ---
 title: "Grillas 2D y memoria compartida"
 subtitle: "Multiplicar matrices: de un kernel ingenuo a cuBLAS"
-author: "ICNPG 2027 · Clase 2"
+author: "ICNPG 2027 · Encuentro 2"
 lang: es
 format:
   revealjs:
@@ -17,7 +17,7 @@ format:
     height: 720
 ---
 
-## Repaso de la clase 1
+## Repaso del encuentro 1
 
 - Un **kernel** es el cuerpo de un `for`; una **grilla de bloques de hilos** son las vueltas.
 - Muchos hilos (bloques de 128–512, múltiplos de 32) para **esconder la latencia**.

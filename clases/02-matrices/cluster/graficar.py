@@ -1,4 +1,4 @@
-"""Grafica los barridos de la clase 2: GFLOP/s vs N, una curva por versión.
+"""Grafica los barridos del encuentro 2: GFLOP/s vs N, una curva por versión.
 
 GFLOP/s = 2 N^3 / tiempo. La línea gris es el pico teórico FP32 (sin Tensor Cores): la
 versión TF32 de cuBLAS usa Tensor Cores y puede pasarlo.
@@ -13,7 +13,7 @@ import pandas as pd
 import matplotlib.pyplot as plt
 
 # Pico teórico FP32 (GFLOP/s) = 2 x núcleos x reloj máximo. Lo calcula ./propiedades de la
-# clase 1; agregar las que falten.
+# encuentro 1; agregar las que falten.
 PICO = {
     "Tesla T4": 8141,
     "NVIDIA GeForce RTX 2070": 7465,
