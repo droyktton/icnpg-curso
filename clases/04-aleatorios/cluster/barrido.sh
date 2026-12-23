@@ -6,10 +6,13 @@
 # Compila el programa de la clase para la GPU que tiene asignada, lo corre para N = 2^k y
 # deja un CSV con una fila por (tamaño, versión) más un .txt con el entorno de la medición.
 # Este archivo es igual en todas las clases salvo por estas líneas:
-PROG=aleatorios                 # programa: $PROG.cu
+PROG=${PROG:-aleatorios}        # programa: $PROG.cu (aleatorios o ising: PROG=ising ./barrido.sh 6 13)
 LIBS="-lcurand"                 # bibliotecas a enlazar
-CABECERA="gpu,cc,log2n,version,ms,ms_sd,ms_min,gps,pi,err_sigma"
-KMIN_DEF=14; KMAX_DEF=28
+if [ "$PROG" = ising ]; then    # log2n = log2 L, red de L x L; tasa: spins por ns
+    CABECERA="gpu,cc,log2n,version,ms,ms_sd,ms_min,tasa,m,e,err_rel"; KMIN_DEF=6; KMAX_DEF=13
+else                            # log2n = log2 N puntos; gps: Gpuntos/s
+    CABECERA="gpu,cc,log2n,version,ms,ms_sd,ms_min,gps,pi,err_sigma"; KMIN_DEF=14; KMAX_DEF=28
+fi
 # ---------------------------------------------------------------------------------------
 set -euo pipefail
 
@@ -25,7 +28,7 @@ GPU_ID=${CUDA_VISIBLE_DEVICES:-0}
 GPU_ID=${GPU_ID%%,*}
 NOMBRE=$(nvidia-smi -i "$GPU_ID" --query-gpu=name --format=csv,noheader | tr ' ' '_')
 HOST=$(hostname -s)
-TAG="${NOMBRE}_${HOST}_$(date +%Y%m%d-%H%M%S)"
+TAG="${NOMBRE}_${HOST}_$(date +%Y%m%d-%H%M%S)_${PROG}"
 OUT="$DIR/resultados"
 mkdir -p "$OUT"
 

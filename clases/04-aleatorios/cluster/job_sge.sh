@@ -20,4 +20,5 @@ export CUDA_DEVICE_ORDER=PCI_BUS_ID
 export CUDA_VISIBLE_DEVICES=$SGE_GPU
 echo "GPU asignada: $SGE_GPU en $(hostname)"
 
-./barrido.sh 14 28
+./barrido.sh 14 28                  # pi: N = 2^14 ... 2^28 puntos
+PROG=ising ./barrido.sh 6 13        # Ising: L = 2^6 ... 2^13

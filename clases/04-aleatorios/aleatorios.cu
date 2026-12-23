@@ -1,4 +1,4 @@
-// aleatorios.cu — ICNPG, clase 4: números aleatorios en paralelo y Monte Carlo
+// aleatorios.cu — ICNPG, encuentro 5: números aleatorios en paralelo y Monte Carlo
 //
 // Estima pi tirando N puntos al azar en el cuadrado [0,1)^2 y contando cuántos caen
 // dentro del cuarto de círculo. Compara siete formas de generar los números en la GPU y
@@ -42,7 +42,7 @@ constexpr unsigned long long SEMILLA = 12345ULL;
 
 // ---------------------------------------------------------------------------
 // Conteo: cada hilo acumula sus aciertos, el warp los suma con shuffle y un solo
-// hilo por warp hace atomicAdd (lo visto en la clase 3).
+// hilo por warp hace atomicAdd (lo visto en el encuentro 3).
 // ---------------------------------------------------------------------------
 __device__ void sumar_aciertos(unsigned int mios, unsigned long long* aciertos) {
     for (int d = 16; d > 0; d >>= 1) mios += __shfl_down_sync(0xffffffff, mios, d);
@@ -139,7 +139,7 @@ __global__ void pi_philox_sin_estado(long long n, unsigned long long* aciertos) 
 }
 
 // ---------------------------------------------------------------------------
-// Medición (igual que en la clase 3): calentamiento y 5 lotes de `reps` lanzamientos.
+// Medición (igual que en el encuentro 3): calentamiento y 5 lotes de `reps` lanzamientos.
 // ---------------------------------------------------------------------------
 static bool g_csv = false;
 static cudaDeviceProp g_prop;
@@ -191,8 +191,11 @@ void medir(const char* nombre, F lanzar, const unsigned long long* d_aciertos, l
 }
 
 int main(int argc, char** argv) {
-    int log2n = (argc > 1) ? atoi(argv[1]) : 26;
-    g_csv = (argc > 2) && std::string(argv[2]) == "--csv";
+    int log2n = 26;
+    for (int a = 1; a < argc; a++) {
+        if (std::string(argv[a]) == "--csv") g_csv = true;
+        else log2n = atoi(argv[a]);
+    }
     g_log2n = log2n;
     long long n = 1LL << log2n;  // número de puntos (2N números)
 
