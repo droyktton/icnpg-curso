@@ -390,7 +390,7 @@ Detalles: [guía del cluster](../../cluster.qmd) y [plantilla del informe](https
 ## Tarea
 
 1. **Informe de performance** (se mide en clase, se escribe en casa, se discute la clase siguiente): barridos de `nbody.cu` y `md.cu` en Colab y en una GPU del cluster, con la [plantilla](https://github.com/droyktton/icnpg-curso/blob/main/plantillas/informe_performance.md). ¿Qué % del pico logra N cuerpos? ¿Desde qué $N$ ganan las celdas?
-2. **mini-nbody**: corran las versiones SoA y con `-ftz=true` de [mini-nbody](https://github.com/harrism/mini-nbody) y compárenlas con `nbody.cu`. ¿Qué cambia y por qué?
+2. **mini-nbody tal cual**: corran `nbody-orig.cu` de [mini-nbody](https://github.com/harrism/mini-nbody), que copia todo e integra en la CPU en cada paso, y compárenlo con `nbody 1 AoS`. ¿Qué fracción del tiempo se va en las copias?
 3. **Una CPU justa**: escriban la versión de N cuerpos con OpenMP (o usen `nbody.c` de mini-nbody) y compárenla con la GPU usando todos los núcleos.
 4. **Tercera ley**: modifiquen `fuerza_celdas` para que cada par se calcule una sola vez, con `atomicAdd` sobre $\mathbf f_j$. ¿Es más rápida?
 5. **Arrhenius**: completen el ejercicio de Kramers del notebook para varias temperaturas.
