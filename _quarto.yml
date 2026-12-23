@@ -6,6 +6,7 @@ project:
     - cluster.qmd
     - proyecto.qmd
     - clases/*/index.qmd
+    - clases/*/guia.qmd
 
 website:
   title: "ICNPG"

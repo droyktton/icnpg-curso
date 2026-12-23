@@ -1,0 +1,85 @@
+---
+title: "Encuentro 12 · Guía de estudio"
+subtitle: "Para preparar la clase sobre GPUs y aprendizaje profundo"
+lang: es
+format:
+  html:
+    toc: true
+---
+
+Esta guía es para quien da la clase y no viene del aprendizaje profundo. El objetivo de la clase no es enseñar a entrenar redes, sino explicar **por qué las GPUs son centrales** con las herramientas del curso: roofline, memoria, reducciones, tiles. Con unas 6–8 horas de lectura alcanza para darla con soltura.
+
+Las [slides](index.html) tienen notas para el docente en cada lámina (tecla **S** en la presentación).
+
+## Qué leer, en orden
+
+1. **H. He, "Making Deep Learning Go Brrrr From First Principles"** (blog, 2022), <https://horace.io/brrr_intro.html>. 30 minutos. Separa el tiempo en cómputo, memoria y *overhead*. Es exactamente el lenguaje del curso.
+2. **kipply, "Transformer Inference Arithmetic"** (blog, 2022), <https://kipp.ly/transformer-inference-arithmetic/>. 1 hora. Las cuentas de la parte de LLMs: FLOPs por token, caché KV, cuándo manda la memoria, batching. Con hacer las cuentas para un modelo alcanza.
+3. **A. Karpathy, "Let's build GPT: from scratch, in code, spelled out"** (video, 2023, ~2 horas), en YouTube. Para entender qué es un Transformer construyéndolo en PyTorch. Se puede ver a 1.5× y saltear el entrenamiento.
+4. **T. Dao *et al.*, "FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness"** (2022), [arXiv:2205.14135](https://arxiv.org/abs/2205.14135). Leer la introducción, la sección 3.1 y el algoritmo 1. Complemento: **lección 12 de GPU MODE**, "Flash Attention" (<https://github.com/gpu-mode/lectures>, con video en el canal de YouTube de GPU MODE).
+5. **M. Milakov, N. Gimelshein, "Online normalizer calculation for softmax"** (2018), [arXiv:1805.02867](https://arxiv.org/abs/1805.02867). Cuatro páginas: el softmax en una pasada.
+6. **J. Austin *et al.*, "How to Scale Your Model"** (libro en línea de Google DeepMind, 2025), <https://jax-ml.github.io/scaling-book/>. Capítulos 1 (rooflines) y 4 (las cuentas de un Transformer). Está escrito para TPUs, pero hay un capítulo sobre GPUs y las cuentas son las mismas.
+
+Para profundizar, si hay tiempo:
+
+- **A. Karpathy, llm.c** (<https://github.com/karpathy/llm.c>): entrenar GPT-2 en C/CUDA puro, sin PyTorch. La [discusión 481](https://github.com/karpathy/llm.c/discussions/481) cuenta cómo se reproduce GPT-2 chico en ~90 minutos en 8 A100. Es material natural para el encuentro 13 y para proyectos.
+- **P. Micikevicius *et al.*, "Mixed Precision Training"** (2017), [arXiv:1710.03740](https://arxiv.org/abs/1710.03740): por qué y cómo se entrena en FP16.
+- **J. Kaplan *et al.*, "Scaling Laws for Neural Language Models"** (2020), [arXiv:2001.08361](https://arxiv.org/abs/2001.08361): de ahí sale $C \approx 6PT$.
+- **J. Hoffmann *et al.*, "Training Compute-Optimal Large Language Models"** ("Chinchilla", 2022), [arXiv:2203.15556](https://arxiv.org/abs/2203.15556): cuántos tokens por parámetro conviene usar (~20).
+- **W. Kwon *et al.*, "Efficient Memory Management for Large Language Model Serving with PagedAttention"** (vLLM, 2023), [arXiv:2309.06180](https://arxiv.org/abs/2309.06180): la caché KV como memoria virtual.
+- **A. Vaswani *et al.*, "Attention Is All You Need"** (2017), [arXiv:1706.03762](https://arxiv.org/abs/1706.03762): el artículo original del Transformer. Útil como referencia, no para aprender.
+
+::: {.callout-note}
+Los enlaces de arXiv, GitHub y llm.c están verificados. Los de los blogs (horace.io, kipp.ly, jax-ml.github.io) y el video no se pudieron abrir desde el entorno donde se armó esta guía: conviene chequearlos antes de la clase.
+:::
+
+## Los números para tener en la cabeza
+
+| Cantidad | Valor | De dónde sale |
+|---|---|---|
+| FLOPs de una capa densa | $2 \times$ pesos $\times$ vectores | una multiplicación y una suma por peso |
+| Intensidad de una capa en FP16 | $\approx B$ FLOP/byte | leer los pesos domina para $B \ll d$ |
+| Codo del roofline (FP16 Tensor) | 80–300 FLOP/byte | pico / ancho de banda |
+| Generar un token | leer todos los pesos | GEMVs con $B = 1$ |
+| Tokens/s (cota) | GB/s ÷ GB de pesos | 7B en FP16 en una T4: ~23 |
+| Caché KV por token | $2 L d s$ bytes | Llama-2 7B: 0.5 MB |
+| Entrenar | $6PT$ FLOPs | 2 adelante + 4 atrás |
+| Memoria para entrenar | ~16 bytes por parámetro | pesos + gradientes + Adam |
+| Tokens por parámetro (Chinchilla) | ~20 | Hoffmann *et al.* 2022 |
+
+## Cómo dar la clase (4 horas)
+
+| Tiempo | Qué | Material |
+|---|---|---|
+| 0:00–0:20 | Por qué este encuentro; discusión de los informes de la clase anterior | slides 1 |
+| 0:20–1:00 | Una red es un GEMM; el roofline vs $B$ | slides + notebook §1–2 |
+| 1:00–1:30 | Formatos y Tensor Cores | slides + notebook §3 |
+| 1:30–1:45 | Pausa | |
+| 1:45–2:30 | Atención, softmax en una pasada (en el pizarrón), FlashAttention | slides + notebook §4 |
+| 2:30–3:15 | Generar texto: la cota, caché KV, lote, cuantización | slides + notebook §5 |
+| 3:15–3:40 | Entrenar: $6PT$; el hardware visto desde acá | slides + notebook §6 |
+| 3:40–4:00 | Job en el cluster (`dl_medir.py`) | |
+
+Lo imprescindible, si falta tiempo: el roofline vs $B$ (todo lo demás se apoya en eso), FlashAttention como tiles + reducción y la cota de tokens/s.
+
+## Preguntas que pueden aparecer
+
+**¿Por qué no se entrena en FP64, si es más exacto?** Porque no hace falta: el gradiente se estima con un lote al azar y ese ruido es mucho mayor que el redondeo de FP16/BF16. Y porque FP64 es 30–100 veces más lento en el hardware que se usa.
+
+**¿Qué diferencia hay entre una GPU y una TPU?** La TPU (Google) es un chip hecho solo para multiplicar matrices (un arreglo sistólico enorme), sin la flexibilidad de los SMs. Las cuentas de roofline son las mismas.
+
+**¿Por qué NVIDIA domina?** Además del hardware, por el software: CUDA, cuBLAS, cuDNN, NCCL y 15 años de ecosistema. Es la razón por la que este curso usa CUDA.
+
+**¿Qué es `torch.compile`?** Un compilador que toma el programa de PyTorch, fusiona las operaciones elemento a elemento (lo que hicimos a mano con `cp.fuse` en el encuentro 8) y genera kernels con Triton.
+
+**¿Qué pasa con modelos que no entran en una GPU?** Se reparten: cada GPU tiene una parte de las capas (*pipeline*), o una parte de cada matriz (*tensor parallelism*), o una copia y una parte de los datos (*data parallelism*). Requiere comunicación rápida entre GPUs (NVLink, InfiniBand) con NCCL. No lo vemos porque nuestro cluster no tiene esa red.
+
+**¿La atención es siempre $N^2$?** En FLOPs, sí, para la atención "completa". Hay variantes lineales o con ventanas, y modelos de otro tipo (*state space models*, como Mamba) que escalan como $N$. No hace falta entrar.
+
+**¿Cuánta energía consume entrenar un modelo grande?** Orden de magnitud: millones de horas de GPU × 0.7 kW ≈ varios GWh, más refrigeración. Se puede hacer la cuenta con los números de la clase.
+
+## Lo que hay que probar antes de la clase
+
+- Correr el [notebook](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/12-gpus-dl/gpus_dl.ipynb) entero en Colab con una T4 y anotar los números (sobre todo §2, §4 y §5).
+- Ver que la descarga de GPT-2 funcione desde Colab (la sección 5 la necesita).
+- Correr `dl_medir.py` en una GPU del cluster, para tener el gráfico listo si el job de los alumnos tarda.

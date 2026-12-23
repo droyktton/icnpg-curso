@@ -1,0 +1,405 @@
+---
+title: "Las GPUs y el aprendizaje profundo"
+subtitle: "Dónde se van los FLOPs y los bytes de una red neuronal"
+author: "ICNPG 2027 · Encuentro 12"
+lang: es
+format:
+  revealjs:
+    theme: [default, ../../estilo/icnpg.scss]
+    slide-number: true
+    hash-type: number
+    code-copy: true
+    code-line-numbers: false
+    highlight-style: github
+    footer: "ICNPG 2027 · Introducción al Cálculo Numérico en Procesadores Gráficos"
+    transition: none
+    width: 1280
+    height: 720
+---
+
+## Por qué este encuentro
+
+- Las GPUs dejaron de ser "placas de video": hoy se diseñan, se fabrican y se venden para **aprendizaje profundo**.
+- No es un curso de redes neuronales (hay otros). Vamos a mirarlas **desde el hardware**, con lo que ya sabemos: roofline, memoria, reducciones, tiles.
+
+| Pregunta | Lo que ya vimos |
+|---|---|
+| ¿Qué cuenta hace una red? | GEMM (clase 2) |
+| ¿Por qué FP16, BF16, FP8? | precisión y techos de cómputo (clases 1 y 2) |
+| ¿Qué es FlashAttention? | tiles en compartida + una reducción en una pasada (clases 2 y 3) |
+| ¿Por qué un LLM escribe a la velocidad que escribe? | el roofline: memoria vs cómputo |
+| ¿Por qué hacen falta miles de GPUs para entrenar? | contar FLOPs |
+
+Notebook: [**en Colab**](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/12-gpus-dl/gpus_dl.ipynb) (con PyTorch). Medición: [`dl_medir.py`](dl_medir.py) (con CuPy).
+
+::: {.notes}
+Idea central para transmitir: casi todo lo que hace una red neuronal es multiplicar matrices, y el resto del ecosistema (formatos de pocos bits, Tensor Cores, FlashAttention, cuantización, batching) existe para alimentar esas multiplicaciones más rápido o para no quedar limitado por la memoria. No hace falta saber entrenar redes para entender esto. Si algún alumno pregunta por detalles de entrenamiento (optimizadores, arquitecturas), la respuesta honesta es: "eso es otro curso; acá miramos el costo".
+:::
+
+# Una red es álgebra lineal {background-color="#0f3d26"}
+
+## Una capa densa es un GEMM
+
+Una capa: $y = \sigma(W x + b)$, con $W$ de $d_\text{sal} \times d_\text{ent}$ (los **pesos**) y $\sigma$ una función elemento a elemento (ReLU, GELU…).
+
+Para un **lote** de $B$ vectores, las columnas de $X$:
+
+$$
+Y = \sigma(W X + b) \qquad W: d \times d, \quad X: d \times B
+$$
+
+- $2 d^2 B$ FLOPs, en un **GEMM** (cuBLAS).
+- La $\sigma$ y el $+b$: elemento a elemento, limitados por memoria. Se **fusionan** con el GEMM o entre sí (encuentro 8; `torch.compile` lo hace solo).
+- Una red de miles de millones de parámetros es esto repetido: el **>90 % de los FLOPs** son GEMMs.
+
+En el notebook, el *profiler* de PyTorch muestra los kernels: casi todo el tiempo está en los que dicen `gemm`.
+
+::: {.notes}
+"Densa" = cada salida depende de todas las entradas. Un parámetro es un número de W o de b. Un modelo "de 7B" tiene 7e9 números de estos. Si preguntan por las convoluciones: también se llevan a GEMMs (im2col) o se hacen con FFT; no hace falta entrar.
+
+El nombre del kernel de cuBLAS dice mucho: por ejemplo "sm75_xmma_gemm_f16f16_f16f32..." o "ampere_sgemm_128x64_nn": arquitectura, tipos de entrada/salida/acumulación y tamaño del tile. Vale la pena mostrarlo en el notebook.
+:::
+
+## El roofline de una capa depende del lote
+
+$$
+I = \frac{\text{FLOPs}}{\text{bytes}} = \frac{2 d^2 B}{(d^2 + 2 d B)\, s} \;\approx\; \frac{2B}{s} \quad (B \ll d)
+$$
+
+($s$ = bytes por número: 4 en float32, 2 en float16). En float16, $I \approx B$.
+
+| GPU | Memoria | FP16 Tensor Cores | Codo del roofline |
+|---|---|---|---|
+| T4 | 320 GB/s | 65 TFLOP/s | $I \approx 200$ |
+| RTX 3080 | 760 GB/s | 60 TFLOP/s | $I \approx 80$ |
+| A100 | 1555 GB/s | 312 TFLOP/s | $I \approx 200$ |
+| H100 SXM | 3350 GB/s | 989 TFLOP/s | $I \approx 300$ |
+
+- $B = 1$ es un **GEMV**: 1 FLOP por byte, **limitado por memoria**, muy lejos del techo de cómputo.
+- Hace falta $B \gtrsim 100$–$300$ para que los Tensor Cores trabajen a pleno.
+
+`dl_medir.py` lo mide: barre $B = 1 \dots 8192$ para una capa de $8192 \times 8192$.
+
+::: {.notes}
+Este es el gráfico más importante de la clase: conecta con la clase 2 (roofline del matmul) y explica todo lo que viene en la parte de LLMs. El codo es pico de cómputo / ancho de banda. Con B chico la cuenta está limitada por leer W, que no depende de B: el tiempo casi no cambia entre B = 1 y B = 64, así que procesar 64 vectores cuesta lo mismo que procesar 1. Esto es la base del "batching" en servidores.
+
+Los números de la tabla son de las hojas de datos (FP16 con acumulación en FP32, sin "sparsity"). En las GeForce (3080), NVIDIA limita a la mitad la tasa de FP16 con acumulación en FP32; en las de datacenter no. Por eso la 3080 tiene menos que la A100 aunque sea de la misma generación.
+:::
+
+# Formatos y Tensor Cores {background-color="#0f3d26"}
+
+## Menos bits por número
+
+| Formato | Bits | Exponente | Mantisa | Máximo | $\varepsilon$ |
+|---|---|---|---|---|---|
+| FP32 | 32 | 8 | 23 | $3 \times 10^{38}$ | $10^{-7}$ |
+| TF32 (solo para multiplicar) | 19 | 8 | 10 | $3 \times 10^{38}$ | $10^{-3}$ |
+| FP16 | 16 | 5 | 10 | 65504 | $10^{-3}$ |
+| BF16 | 16 | 8 | 7 | $3 \times 10^{38}$ | $8 \times 10^{-3}$ |
+| FP8 E4M3 / E5M2 | 8 | 4 / 5 | 3 / 2 | 448 / 57344 | $0.125$ / $0.25$ |
+| INT8, INT4, FP4 | 8, 4, 4 | | | | |
+
+- Menos bits: **menos bytes** que mover (techo de memoria) y **más FLOPs** por ciclo (techo de cómputo).
+- FP16 tiene poco rango: los gradientes chicos se vuelven 0. BF16 tiene el rango de FP32 con menos dígitos: es el estándar para entrenar.
+- ¿Por qué alcanza con 3 dígitos? Una red tolera ruido: se entrena con gradientes estocásticos.
+
+::: {.notes}
+El épsilon es la distancia de 1 al siguiente número representable: 2^-23 en FP32, 2^-10 en FP16, 2^-7 en BF16. La "precisión" relativa es del orden de épsilon/2.
+
+TF32 no es un formato para guardar: los datos están en FP32 y los Tensor Cores (desde Ampere) redondean la mantisa a 10 bits para multiplicar, y acumulan en FP32. En la clase 2 lo medimos: cuBLAS con TF32 en la laptop dio 27 TFLOP/s contra 9.8 en FP32, con error relativo ~1e-4.
+
+FP8: dos variantes, E4M3 (más precisión, para pesos y activaciones) y E5M2 (más rango, para gradientes). Desde Hopper (H100) y Ada (RTX 40xx). FP4: Blackwell. La tendencia es clara: cada generación agrega un formato más chico y duplica los FLOPs.
+
+Si preguntan por qué funciona: el ruido del redondeo es chico comparado con el ruido del gradiente estocástico (el gradiente se estima con un lote al azar), y la red se entrena para ser robusta.
+:::
+
+## Tensor Cores
+
+Una unidad dentro de cada SM que hace $D = A B + C$ con **matrices chicas** de una vez: por ejemplo $16 \times 16 \times 16$ por warp, entradas FP16 y acumulación FP32.
+
+| GPU (año) | FP32 | FP16 Tensor | FP8 Tensor |
+|---|---|---|---|
+| V100 (2017) | 15.7 | 125 | |
+| T4 (2018) | 8.1 | 65 | |
+| A100 (2020) | 19.5 | 312 | |
+| H100 SXM (2022) | 67 | 989 | 1979 |
+
+(TFLOP/s, sin *sparsity*.)
+
+- El salto de FP32 a FP16 Tensor es de **8 a 15 veces**. Casi todo el silicio nuevo va ahí.
+- Se usan desde cuBLAS, cuDNN, CUTLASS (o en C++ con `wmma`). Sin GEMMs, no se usan.
+- **Precisión mixta**: multiplicar en pocos bits, **acumular en FP32**. Es la misma idea que sumar en `double` en la reducción de la clase 3.
+
+::: {.notes}
+Un Tensor Core no es un "núcleo" como un CUDA core: es una unidad de matriz. Desde CUDA C++ se programa con la API wmma (warp matrix multiply-accumulate): los 32 hilos de un warp cargan cooperativamente fragmentos de A, B y C y una instrucción hace el producto. En el encuentro 13 (si hay tiempo) se podría mostrar.
+
+La comparación V100 → H100: en FP32 multiplicó por 4; en FP16 Tensor por 8; y apareció FP8. El mensaje: el hardware nuevo está optimizado para GEMMs de baja precisión. Un código de física en FP64 no aprovecha nada de esto (las GPUs de datacenter tienen FP64 aparte; las GeForce, muy poco).
+
+En el notebook miden en la T4: FP32, FP16, y ven que TF32 y BF16 no existen en hardware en Turing.
+:::
+
+# Atención {background-color="#0f3d26"}
+
+## Un Transformer en una slide
+
+<svg viewBox="0 0 1100 250" width="100%" style="font-family: 'Source Sans 3', sans-serif; font-size: 20px">
+<rect x="0" y="95" width="150" height="60" rx="6" fill="#e8f2ec" stroke="#1b5e3c"/><text x="75" y="122" text-anchor="middle">texto →</text><text x="75" y="145" text-anchor="middle">N tokens</text>
+<rect x="190" y="95" width="160" height="60" rx="6" fill="#e8f2ec" stroke="#1b5e3c"/><text x="270" y="122" text-anchor="middle">vectores</text><text x="270" y="145" text-anchor="middle">N × d</text>
+<rect x="400" y="30" width="460" height="190" rx="8" fill="none" stroke="#1b5e3c" stroke-dasharray="6 4"/>
+<text x="630" y="22" text-anchor="middle" fill="#567">× L capas (bloques)</text>
+<rect x="430" y="80" width="190" height="90" rx="6" fill="#4c9be8"/><text x="525" y="118" text-anchor="middle" fill="white">atención</text><text x="525" y="142" text-anchor="middle" fill="white">mezcla tokens</text>
+<rect x="650" y="80" width="190" height="90" rx="6" fill="#3aa35b"/><text x="745" y="118" text-anchor="middle" fill="white">MLP</text><text x="745" y="142" text-anchor="middle" fill="white">cada token, 2 GEMMs</text>
+<rect x="900" y="95" width="190" height="60" rx="6" fill="#e8f2ec" stroke="#1b5e3c"/><text x="995" y="122" text-anchor="middle">probabilidades</text><text x="995" y="145" text-anchor="middle">del token siguiente</text>
+<path d="M150 125 L188 125 M350 125 L428 125 M620 125 L648 125 M840 125 L898 125" stroke="#14261c" stroke-width="2"/>
+</svg>
+
+- **MLP**: dos capas densas por token, como antes. La mayoría de los parámetros.
+- **Atención**: cada token mira a los anteriores. $Q = W_Q X$, $K = W_K X$, $V = W_V X$ (GEMMs), y
+
+$$
+\text{Atención}(Q, K, V) = \text{softmax}\!\left(\frac{Q K^\top}{\sqrt{d}}\right) V
+$$
+
+::: {.notes}
+No hace falta explicar por qué funciona la atención. Lo que importa para la clase: Q, K, V son matrices de N × d (una fila por token). Q K^T es N × N: el puntaje de cada token contra cada otro. El softmax por filas los convierte en pesos que suman 1, y multiplicar por V hace un promedio pesado de los vectores de los otros tokens. En un modelo de lenguaje, el token i solo mira a los j ≤ i (máscara causal).
+
+"Cabezas": se hacen H atenciones en paralelo con d/H dimensiones cada una. En el notebook usamos 8 cabezas de 64.
+
+Si alguien pregunta "¿y dónde se aprende?": los parámetros son W_Q, W_K, W_V, los del MLP, etc. La atención en sí no tiene parámetros.
+:::
+
+## El problema: una matriz de $N \times N$
+
+$S = QK^\top / \sqrt{d}$ es de $N \times N$. Con la versión directa:
+
+1. $S = QK^\top$: un GEMM, se **escribe** $S$ en la memoria global.
+2. $P = \text{softmax}(S)$ por filas: se **lee** $S$, se **escribe** $P$.
+3. $O = PV$: se **lee** $P$.
+
+| $N$ (tokens) | $S$ en FP16, 8 cabezas |
+|---|---|
+| 4096 | 0.27 GB |
+| 32 768 | 17 GB |
+| 131 072 | 275 GB |
+
+- Memoria $\propto N^2$, y el softmax está **limitado por memoria** (pocos FLOPs por byte).
+- Los FLOPs son $\propto N^2 d$ igual, pero el tiempo lo domina **mover $S$**.
+
+::: {.notes}
+La cuenta: N² × 2 bytes × 8 cabezas. Para N = 32768: 32768² × 2 × 8 = 17 GB, más de lo que tiene la T4. Y eso por capa y por secuencia. Los modelos actuales usan contextos de 128k tokens o más.
+
+En el notebook, la versión ingenua se queda sin memoria en la T4 para N = 32768 y la de PyTorch no. Que lo vean.
+:::
+
+## Softmax en una pasada
+
+Para cada fila, $o = \sum_j \frac{e^{s_j - m}}{\ell} v_j$ con $m = \max_j s_j$ (para que `exp` no desborde) y $\ell = \sum_j e^{s_j - m}$.
+
+Parece que hace falta la fila entera… pero se puede **corregir** a medida que llegan bloques:
+
+``` python
+m, l, o = -inf, 0, 0
+for bloque in bloques_de_la_fila:            # sj, vj: un pedazo de s y de V
+    m_nuevo = max(m, sj.max())
+    c = exp(m - m_nuevo)                     # corrige lo acumulado con el máximo viejo
+    p = exp(sj - m_nuevo)
+    l = l * c + p.sum()
+    o = o * c + p @ vj
+    m = m_nuevo
+return o / l
+```
+
+Es una **reducción** (clase 3) con una operación asociativa un poco más rara: combinar dos estados $(m, \ell, o)$. Se puede hacer en paralelo y por bloques.
+
+::: {.notes}
+Este es el corazón conceptual. Recomiendo hacerlo en el pizarrón con dos bloques: tengo (m1, l1, o1) del primer bloque y (m2, l2, o2) del segundo; el combinado es m = max(m1, m2), l = l1 e^{m1-m} + l2 e^{m2-m}, o = o1 e^{m1-m} + o2 e^{m2-m}. Es asociativo, así que sirve para un árbol de reducción como en la clase 3, o para un scan.
+
+Referencia: Milakov y Gimelshein, "Online normalizer calculation for softmax" (2018), arXiv:1805.02867. En el notebook está la versión en NumPy y verifican que da igual que el softmax de una vez.
+:::
+
+## FlashAttention
+
+Con el softmax en una pasada, **nunca hace falta escribir $S$**:
+
+1. Cada bloque de hilos toma un **tile** de filas de $Q$ y lo deja en memoria compartida.
+2. Recorre $K$ y $V$ por tiles (como el matmul con tiles de la clase 2).
+3. Para cada tile: $S_\text{tile} = Q_\text{tile} K_\text{tile}^\top$ en compartida/registros, actualiza $(m, \ell, o)$.
+4. Al final escribe $O$. **Nada de $N \times N$ en la memoria global.**
+
+| | Versión directa | FlashAttention |
+|---|---|---|
+| FLOPs | $\propto N^2 d$ | $\propto N^2 d$ (lo mismo) |
+| Memoria extra | $\propto N^2$ | $\propto N$ |
+| Tráfico con la memoria global | $\propto N^2$ | mucho menor |
+
+En PyTorch: `F.scaled_dot_product_attention(q, k, v)` elige la mejor implementación disponible.
+
+::: {.notes}
+FlashAttention (Dao et al., 2022, arXiv:2205.14135) es exactamente la combinación de dos ideas del curso: tiles en memoria compartida (clase 2) y una reducción en una pasada (clase 3). El paper lo llama "IO-aware": optimiza el tráfico con la memoria, no los FLOPs. Es un buen ejemplo de que un algoritmo con los mismos FLOPs puede ser varias veces más rápido si mueve menos bytes, que es el mensaje de todo el curso.
+
+FlashAttention-2 (2023) mejora el reparto del trabajo entre warps; FlashAttention-3, para Hopper, usa las instrucciones asincrónicas de H100. En la T4, PyTorch usa otra implementación con la misma idea ("memory-efficient attention"), porque FlashAttention-2 requiere Ampere o posterior.
+
+GPU MODE tiene una lección (la 12) dedicada a FlashAttention, con código.
+:::
+
+# Generar texto {background-color="#0f3d26"}
+
+## Un token a la vez
+
+Un modelo de lenguaje predice el **siguiente token**; para generar, se agrega y se vuelve a predecir.
+
+- **Prefill**: procesar la pregunta, todos sus tokens juntos: GEMMs con $B = N$, **limitado por cómputo**.
+- **Decode**: cada token nuevo pasa solo por la red: GEMVs con $B = 1$, **limitado por memoria**.
+
+Para cada token, hay que **leer todos los pesos** una vez:
+
+$$
+\text{tokens/s} \;\lesssim\; \frac{\text{ancho de banda (GB/s)}}{\text{bytes de los pesos (GB)}}
+$$
+
+| Modelo de $7 \times 10^9$ parámetros | Pesos | T4 (320 GB/s) | H100 (3350 GB/s) |
+|---|---|---|---|
+| FP16 | 14 GB | ≲ 23 tokens/s | ≲ 240 tokens/s |
+| INT4 | 3.5 GB | ≲ 90 tokens/s | ≲ 960 tokens/s |
+
+::: {.notes}
+Esta es la cuenta "de servilleta" más útil de la clase. Un token es más o menos 3/4 de una palabra en inglés. Para leer cómodo alcanza con ~10 tokens/s; los servicios comerciales dan 50-200 por usuario.
+
+La cota ignora la caché KV (siguiente slide) y el costo de lanzar kernels. En modelos chicos como GPT-2 (el del notebook), el costo de lanzamiento domina y no se llega ni cerca de la cota: buena discusión para conectar con el encuentro 8 (CUDA Graphs es justamente lo que usan los motores de inferencia para eso).
+
+La referencia clásica para estas cuentas es el post de kipply "Transformer Inference Arithmetic" (ver guía de estudio).
+:::
+
+## La caché KV y el lote
+
+**Caché KV**: para no recalcular, se guardan $K$ y $V$ de todos los tokens anteriores, en cada capa. Por token y por secuencia:
+
+$$
+2 \times L \times d \times s \text{ bytes} \quad\text{(Llama-2 7B: } 2 \times 32 \times 4096 \times 2 \approx 0.5 \text{ MB)}
+$$
+
+Un contexto de 4096 tokens: **2 GB por usuario**, que también hay que leer en cada token.
+
+. . .
+
+**Lote**: atender a $B$ usuarios a la vez. Los pesos se leen **una vez** para los $B$ (intensidad $\approx B$):
+
+- Tokens/s totales crecen $\approx B$ veces (hasta el codo); cada usuario ve casi la misma velocidad.
+- El límite pasa a ser la memoria para las cachés KV de todos: los servidores agrupan pedidos y administran la caché como memoria virtual (vLLM).
+
+::: {.notes}
+L = número de capas, d = dimensión del modelo, s = bytes por número. El 2 es por K y V. Para Llama-2-7B: L = 32, d = 4096, FP16 → 2 × 32 × 4096 × 2 B = 524 288 B ≈ 0.5 MB por token. (Modelos más nuevos comparten K y V entre cabezas, "grouped-query attention", y la caché es varias veces más chica.)
+
+El batching es la razón económica por la que un LLM grande puede atender a millones de personas: el costo de leer los pesos se reparte. Es el mismo gráfico de dl_medir.py: con B = 64 se hacen 64 veces más FLOPs casi en el mismo tiempo.
+
+PagedAttention: Kwon et al. 2023, arXiv:2309.06180 (vLLM).
+:::
+
+## Cuantización
+
+Si generar texto está limitado por leer los pesos, **guardarlos con menos bits** acelera casi en proporción:
+
+| Pesos | Bytes por parámetro | Velocidad (cota) | Calidad |
+|---|---|---|---|
+| FP16 / BF16 | 2 | 1× | referencia |
+| INT8 | 1 | ~2× | casi igual |
+| INT4 | 0.5 | ~4× | se nota un poco |
+
+- Los pesos se guardan en INT4/INT8 **con un factor de escala por grupo** (por ejemplo, cada 128 pesos).
+- El kernel los lee comprimidos y los **convierte a FP16 en registros** antes de multiplicar: menos bytes desde la memoria global, la misma cuenta.
+- Es lo que permite correr un modelo de $7 \times 10^9$ en una laptop o en un teléfono.
+
+::: {.notes}
+Ejemplo de cuantización por grupos: tomo 128 pesos, calculo su máximo en valor absoluto, guardo ese máximo en FP16 y cada peso como un entero de 4 bits (−8..7) escalado. El error es de ~1/16 del máximo del grupo.
+
+La conexión con el curso: es una forma de bajar los bytes para un kernel limitado por memoria, igual que usar float en lugar de double. La conversión a FP16 se hace en registros, donde es gratis comparada con leer de la memoria global.
+
+Herramientas conocidas: llama.cpp (formato GGUF), bitsandbytes, AWQ, GPTQ. No hace falta nombrarlas en clase salvo que pregunten.
+:::
+
+# Entrenar {background-color="#0f3d26"}
+
+## Cuánto cuesta entrenar
+
+Para cada parámetro y cada token de entrenamiento: 2 FLOPs hacia adelante, 4 hacia atrás (gradientes respecto de los pesos y de las entradas):
+
+$$
+C \approx 6 \, P \, T \text{ FLOPs}
+$$
+
+| Modelo | $P$ | $T$ (tokens) | $C$ (FLOPs) | Tiempo |
+|---|---|---|---|---|
+| GPT-2 chico (2019) | $1.2 \times 10^8$ | $10^{10}$ | $7 \times 10^{18}$ | ~90 min en 8 A100 |
+| $7 \times 10^9$ | $7 \times 10^9$ | $2 \times 10^{12}$ | $8 \times 10^{22}$ | ~40 días en 64 H100 (al 40 % del pico) |
+| $70 \times 10^9$ | $7 \times 10^{10}$ | $1.5 \times 10^{13}$ | $6 \times 10^{24}$ | millones de horas de H100 |
+
+- **Memoria**: ~16 bytes por parámetro al entrenar (pesos, gradientes, estado del optimizador), más las activaciones. $70 \times 10^9$ parámetros: > 1 TB. No entra en una GPU.
+- Hay que repartir el modelo y los datos entre miles de GPUs que se comunican todo el tiempo (NVLink, InfiniBand, NCCL).
+
+::: {.notes}
+La regla 6PT es de Kaplan et al. 2020 (arXiv:2001.08361), y está bien explicada en "How to Scale Your Model" (guía de estudio). El 2 del forward: una multiplicación y una suma por peso. El 4 del backward: dos GEMMs del mismo tamaño (gradiente respecto de W y respecto de la entrada).
+
+GPT-2 chico: Karpathy lo reprodujo con llm.c (C/CUDA puro) en ~90 minutos en un nodo de 8 A100 por ~20 dólares (discusión 481 del repo llm.c). 6 × 124e6 × 1e10 = 7.4e18 FLOPs; en 8 A100 a 312 TFLOP/s pico serían 50 minutos al 100 %: logró ~50 % del pico.
+
+Para el de 70B: Meta informó del orden de 6 millones de horas de GPU H100 para Llama 3 70B. 6 × 7e10 × 1.5e13 = 6.3e24 FLOPs / (6.4e6 h × 3600 s) ≈ 270 TFLOP/s por GPU, ~30 % del pico. Esto da una idea de la eficiencia real a gran escala.
+
+Los 16 bytes por parámetro: pesos en BF16 (2) + copia maestra en FP32 (4) + gradientes (2 o 4) + Adam guarda dos momentos en FP32 (8). Varía según la receta.
+
+La parte de comunicación (paralelismo de datos, de tensores, de pipeline) es lo que no vemos porque no tenemos MPI/NCCL en el cluster; mencionarlo alcanza.
+:::
+
+## El hardware, visto desde acá
+
+- Una H100 consume **700 W**. Un cluster de entrenamiento grande tiene **decenas de miles** de GPUs: decenas de megawatts.
+- Cada generación agrega un formato más chico (FP8, FP4) y **duplica los FLOPs de Tensor Cores**; el ancho de banda crece más lento.
+- La memoria (HBM) es la parte cara: por eso cuantizar, por eso FlashAttention, por eso el batching.
+- Todo lo que aprendimos sigue valiendo: un kernel es rápido si **mueve pocos bytes** y **usa los techos** del hardware.
+
+¿Y la física? Las mismas GPUs, los mismos techos. Un código de física que no usa GEMMs ni baja precisión no aprovecha los Tensor Cores: vale la pena preguntarse si **se puede escribir como un GEMM** (o en precisión mixta).
+
+::: {.notes}
+Buen cierre para discutir: muchas simulaciones de física hoy se reescriben para usar Tensor Cores (por ejemplo, métodos espectrales o química cuántica en precisión mixta, o "emulación" de FP64 con varios productos en FP16/INT8). Y hay modelos de aprendizaje automático entrenados para reemplazar partes de simulaciones (potenciales interatómicos, pronóstico del tiempo). No hace falta profundizar, pero es una pregunta interesante para los proyectos.
+:::
+
+## Medición en serio: del Colab al cluster
+
+``` bash
+cd clases/12-gpus-dl/cluster
+# CuPy: una sola vez, el entorno "icnpg" de la guía del cluster
+sbatch job_slurm.sh                 # con SGE: qsub job_sge.sh
+python graficar.py resultados/*_gemm.csv
+```
+
+**Solo desde el CAB** (no hay acceso desde afuera): lancen el job **en los últimos 15–20 minutos de la clase** y, antes de irse, copien `resultados/` a su máquina con `scp`.
+
+- `dl_medir.py` barre el lote $B = 1 \dots 8192$ para una capa de $8192 \times 8192$, en FP32 y FP16, y verifica contra FP64.
+- `graficar.py` dibuja el roofline (TFLOP/s vs FLOP/byte) con los techos de cada GPU, y calcula la cota de tokens/s para un modelo de $7 \times 10^9$ parámetros con el ancho de banda medido.
+
+Detalles: [guía del cluster](../../cluster.qmd) y [plantilla del informe](https://github.com/droyktton/icnpg-curso/blob/main/plantillas/informe_performance.md).
+
+## Para llevarse
+
+1. Una red neuronal es, sobre todo, **GEMMs**. Lo demás (activaciones, normalizaciones) está limitado por memoria y se fusiona.
+2. La intensidad de una capa es $\approx B$: con lotes chicos manda la **memoria**; con lotes grandes, los **Tensor Cores**.
+3. **Pocos bits**: menos bytes y más FLOPs. Multiplicar en FP16/BF16/FP8, acumular en FP32.
+4. **FlashAttention** = tiles en compartida + softmax en una pasada: los mismos FLOPs, mucho menos tráfico.
+5. Generar texto: **tokens/s ≲ ancho de banda / bytes de los pesos**. Cuantizar y agrupar pedidos atacan esa cota.
+6. Entrenar: $\approx 6PT$ FLOPs. Las cuentas explican por qué hacen falta miles de GPUs.
+
+## Tarea
+
+1. **Informe de performance** (se mide en clase, se escribe en casa, se discute la clase siguiente): barrido de `dl_medir.py` en Colab y en una GPU del cluster, con la [plantilla](https://github.com/droyktton/icnpg-curso/blob/main/plantillas/informe_performance.md). ¿Dónde está el codo? ¿Qué % del pico de FP16 alcanzan?
+2. **Atención**: completen la tabla tiempo/memoria vs $N$ de la versión ingenua y de `scaled_dot_product_attention`. Estimen el tráfico con la memoria de cada una y compárenlo con los tiempos.
+3. **Softmax en una pasada**: escriban `combinar((m1, l1, o1), (m2, l2, o2))` y verifiquen que es asociativa reduciendo los bloques en distinto orden.
+4. **Cuentas de servilleta**: elijan un modelo abierto actual, busquen $P$, la cantidad de capas y $d$. Estimen tokens/s en una GPU del cluster (FP16 y 4 bits) y la memoria de la caché KV para 8192 tokens.
+
+## Para seguir
+
+- H. He, "Making Deep Learning Go Brrrr From First Principles" (blog): cómputo, memoria y *overhead*.
+- kipply, "Transformer Inference Arithmetic" (blog): las cuentas de la inferencia.
+- J. Austin *et al.*, "How to Scale Your Model" (libro en línea, Google DeepMind): rooflines de TPUs y GPUs, paralelismo.
+- T. Dao *et al.*, "FlashAttention" (2022), arXiv:2205.14135; y la lección 12 de GPU MODE.
+- M. Milakov, N. Gimelshein, "Online normalizer calculation for softmax" (2018), arXiv:1805.02867.
+- A. Karpathy, "Let's build GPT: from scratch, in code, spelled out" (video) y [llm.c](https://github.com/karpathy/llm.c): GPT-2 en C/CUDA.
+
+Guía de estudio con enlaces y preguntas frecuentes: [guia.html](guia.html).
