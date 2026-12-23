@@ -11,7 +11,7 @@ format:
     code-copy: true
     code-line-numbers: false
     highlight-style: github
-    footer: "ICNPG 2027 · Introducción al Cálculo Numérico en Procesadores Gráficos"
+    footer: "[← ICNPG 2027](../../index.html) · Introducción al Cálculo Numérico en Procesadores Gráficos"
     transition: none
     width: 1280
     height: 720
