@@ -39,51 +39,165 @@ $$
 
 ($\varepsilon$: suavizado, evita la divergencia y deja $j = i$ sin efecto.)
 
+- $N^2$ interacciones de **~20 FLOPs** (la convención usual): 3 restas, $r^2$, `rsqrtf`, el cubo, la masa, 3 FMA.
+- Cada posición se lee $N$ veces: intensidad $\propto N$. **Limitado por cómputo**: uno de los pocos códigos reales que se acercan al pico.
+- Un hilo por cuerpo $i$; cada hilo recorre todos los $j$. En cada vuelta, **todos los hilos del warp leen el mismo $j$**: una sola lectura que se reparte a los 32 (*broadcast*). Acá no hay problema de coalescencia.
+
+## mini-nbody: cinco pasos
+
+¿Cómo se optimiza un kernel así? Siguiendo los pasos de [**mini-nbody**](https://github.com/harrism/mini-nbody), de Mark Harris (copia en el [repo viejo](https://github.com/droyktton/ICNPG/tree/master/Clases/Clase_moleculardynamics)):
+
+| Paso | Cambio | Qué ataca | En `nbody.cu` |
+|---|---|---|---|
+| 1 | port directo del código serial | — | `nbody 1 AoS` |
+| 2 | posiciones en `float4`, aparte de las velocidades | instrucciones de carga, caché | `nbody 2 float4` |
+| 3 | compilar con `-ftz=true` | instrucciones alrededor de `rsqrtf` | `... ftz` |
+| 4 | *tiles* en memoria compartida | lecturas de la memoria global | `nbody 4 shared` |
+| 5 | `#pragma unroll` | instrucciones de control del lazo | `nbody 5 shared unroll` |
+
+- Cada paso se **mide** (Ginter/s, % del pico FP32) y se **explica** (qué instrucciones cambiaron).
+- La herramienta nueva: `cuobjdump -sass`, que muestra el código de máquina (SASS) que corre la GPU.
+
+::: {.notes}
+El orden de los pasos es el de mini-nbody (Harris, 2014, para una K20c). En GPUs modernas, con cachés más grandes, algunos pasos ganan menos (el 4 sobre todo): justamente por eso hay que medir. El objetivo de la clase no es memorizar los trucos, sino ver la metodología: hipótesis, cambio, medición, explicación con el SASS.
+:::
+
+## Paso 1: el port directo
+
 ``` cpp
-__global__ void acel_global(const float4* pos, float3* acel, int n) {
+struct Cuerpo { float x, y, z, vx, vy, vz, m; };      // como en el código serial (AoS)
+
+__global__ void acel_aos(const Cuerpo* c, float3* acel, int n) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n) return;
-    float4 pi = pos[i];                         // x, y, z, masa
+    float4 pi = make_float4(c[i].x, c[i].y, c[i].z, c[i].m);
     float3 a = make_float3(0, 0, 0);
-    for (int j = 0; j < n; j++) a = interaccion(pi, pos[j], a);
+    for (int j = 0; j < n; j++)
+        a = interaccion(pi, make_float4(c[j].x, c[j].y, c[j].z, c[j].m), a);
     acel[i] = a;
 }
 ```
 
-- $N^2$ interacciones de **~20 FLOPs** (la convención usual): 3 restas, $r^2$, `rsqrtf`, el cubo, la masa, 3 FMA.
-- Cada posición se lee $N$ veces: intensidad $\propto N$. **Limitado por cómputo.**
+- Por cada $j$: **4 cargas de 4 bytes** (`LDG.E` en el SASS), una por campo.
+- Cada línea de caché trae también las velocidades, que este kernel no usa: 28 bytes por cuerpo para usar 16.
+- Ojo con medir como el original de mini-nbody: su tiempo incluye copiar todo a la GPU y de vuelta, e integrar las posiciones **en la CPU**, en cada paso. Los datos tienen que vivir en la GPU (encuentro 8).
 
-## Tiles en memoria compartida
+## Paso 2: `float4`
+
+``` cpp
+__global__ void acel_global(const float4* pos, float3* acel, int n) {   // x, y, z, masa
+    ...
+    for (int j = 0; j < n; j++) a = interaccion(pi, pos[j], a);
+```
+
+En el SASS (`cuobjdump -sass`, T4); el compilador desenrolla solo el lazo de a 4:
+
+| Kernel | Cargas en el kernel | Instrucciones en el kernel |
+|---|---|---|
+| `acel_aos` | 23 × `LDG.E` (4 bytes) | 160 |
+| `acel_global` | 6 × `LDG.E.128` (16 bytes) | 144 |
+
+- Una sola instrucción trae los 16 bytes: tienen que estar **alineados a 16** (`float4` lo garantiza).
+- Las velocidades van en otro arreglo: la caché solo guarda lo que se usa.
+- Harris llama "SoA" a este paso. No es una estructura de arreglos (`x[]`, `y[]`, `z[]`), que necesitaría 4 cargas: es separar lo que se lee de lo que no.
+
+## Paso 3: `-ftz=true`, los denormales
+
+Los **denormales** son los `float` más chicos que $1.2 \times 10^{-38}$. La unidad que calcula `rsqrtf` (`MUFU.RSQ`) no los maneja: el compilador agrega código para escalarlos. En el SASS (T4, CUDA 13):
+
+::: {.columns}
+::: {.column width="50%"}
+``` text
+FADD  R3, R3, 9.99e-05       // r² + ε²
+FSETP.GEU.AND P2, |R3|, 1.17e-38
+@!P2 FMUL R3, R3, 16777216   // × 2^24
+MUFU.RSQ R14, R3
+@!P2 FMUL R14, R14, 4096     // × 2^12
+```
+**22 instrucciones** por vuelta del lazo
+:::
+::: {.column width="50%"}
+``` text
+FADD.FTZ R3, R3, 9.99e-05
+                             // sin comparar
+                             // sin escalar
+MUFU.RSQ R14, R3
+                             // sin escalar
+```
+**19 instrucciones**: 3 menos (~14 %)
+:::
+:::
+
+- Con `-ftz=true` (*flush to zero*), los denormales valen 0: no hace falta el arreglo.
+- ¿Es seguro? Acá sí: $r^2 + \varepsilon^2 \ge 10^{-4}$ nunca es denormal. En general hay que pensarlo.
+- `-use_fast_math` incluye `-ftz=true` y más cosas (división y raíz aproximadas).
+
+## Paso 4: tiles en memoria compartida
 
 Mismo truco que el matmul de la clase 2: el bloque carga un **tile** de posiciones y todos sus hilos lo usan.
 
 ``` cpp
 __shared__ float4 tile[BLOCK];
 for (int base = 0; base < n; base += BLOCK) {
-    tile[threadIdx.x] = pos[base + threadIdx.x];      // cada hilo trae uno
+    int j = base + threadIdx.x;
+    tile[threadIdx.x] = (j < n) ? pos[j] : make_float4(0, 0, 0, 0);   // masa 0: no suma
     __syncthreads();
-    #pragma unroll 8
     for (int k = 0; k < BLOCK; k++) a = interaccion(pi, tile[k], a);
     __syncthreads();
 }
 ```
 
-- Lecturas de memoria global: de $N^2$ a $N^2 / \text{BLOCK}$. Todos leen **el mismo** `tile[k]`: *broadcast*, sin conflictos de bancos.
-- Con una caché L2 grande, la versión global ya anda bien: medir antes de suponer.
+- Lecturas de la memoria global: de $N^2$ a $N^2 / \text{BLOCK}$ (`LDS.U.128` en lugar de `LDG.E.128`). Todos leen **el mismo** `tile[k]`: sin conflictos de bancos.
+- mini-nbody supone que $N$ es múltiplo de 256: si no, **lee fuera del arreglo**. Acá se rellena con masa 0.
+- Con cachés L1/L2 grandes, el paso 2 ya leía casi todo de la caché: **medir antes de suponer**.
 
-La progresión es la de [**mini-nbody**](https://github.com/harrism/mini-nbody) de Mark Harris (copia en el [repo viejo](https://github.com/droyktton/ICNPG/tree/master/Clases/Clase_moleculardynamics)); detalles en *GPU Gems 3*, cap. 31.
+## Paso 5: desenrollar el lazo
 
-## Lo que se espera
+Las 22 instrucciones de una vuelta (sin `-ftz`: una carga, una interacción) incluyen **4 de control del lazo**:
 
-| Versión | % del pico FP32 (orden de magnitud) |
+``` text
+IADD3 R12, R12, 0x1          // k++
+UIADD3 UR4, UR4, 0x10        // dirección del siguiente tile[k]
+ISETP.NE.AND P2, R12, 0x100  // k != 256
+@P2 BRA 0x210                // volver
+```
+
+- Con `#pragma unroll 8`, esas 4 se pagan una vez cada 8 interacciones, y las direcciones de `tile[k]` quedan fijas en la instrucción.
+- Además, el compilador puede intercalar instrucciones de interacciones distintas (*paralelismo a nivel de instrucción*).
+- El compilador ya desenrolla solo cuando puede (lo hizo en el paso 2). En `nbody 4 shared` se lo impide con `#pragma unroll 1`, para ver el efecto.
+- Desenrollar usa más registros: `nvcc -Xptxas -v` lo muestra (y puede bajar la ocupación, encuentro 4).
+
+## Leer el código de máquina
+
+``` bash
+cuobjdump -sass nbody | grep -E "Function|LDG|LDS|MUFU"          # qué cargas, cuántas rsqrt
+nvcc -O3 -arch=native -ftz=true -DFTZ nbody.cu -o nbody_ftz        # el paso 3
+nvcc -O3 -arch=native -Xptxas -v nbody.cu -o nbody                 # registros por kernel
+```
+
+| Instrucción | Qué hace |
 |---|---|
-| CPU, 1 hilo | — (cientos de veces más lenta) |
-| global | 30–50 % |
-| shared | 40–60 % |
-| shared + unroll | 50–75 % |
+| `LDG.E`, `LDG.E.128` | carga de la memoria global, 4 o 16 bytes |
+| `LDS.U.128` | carga de la memoria compartida, 16 bytes |
+| `FFMA`, `FMUL`, `FADD` | aritmética `float` (`.FTZ`: con *flush to zero*) |
+| `MUFU.RSQ` | $1/\sqrt{x}$ en la unidad de funciones especiales (SFU) |
+| `ISETP`, `BRA` | comparar enteros, saltar |
 
-- Es uno de los pocos códigos "reales" que se acercan al **pico de cómputo**: por eso es el ejemplo clásico de GPU.
-- El tope: `rsqrtf` va por una unidad aparte, más lenta que las FMA (*special function unit*).
+- No hace falta saber programar en SASS: alcanza con **contar** y comparar dos versiones.
+- En el notebook: el lazo interno con y sin `-ftz`, y la cuenta de instrucciones por kernel.
+
+## Lo que se espera (a confirmar midiendo)
+
+| Versión | Qué cambia | % del pico FP32 (orden de magnitud) |
+|---|---|---|
+| CPU, 1 hilo | | < 0.1 % del pico de la GPU |
+| 1 AoS | | 30–40 % |
+| 2 float4 | menos cargas | 35–50 % |
+| 3 (ftz) | menos instrucciones por interacción | + 10–15 % |
+| 4 shared | lecturas de compartida | similar o algo mejor |
+| 5 shared unroll | menos control del lazo | 50–75 % |
+
+- El tope: `MUFU.RSQ` va por la SFU, que tiene menos unidades que las FMA.
 - **Antes de celebrar el 500×**: la CPU con todos sus núcleos y SIMD (`-O3 -march=native -fopenmp`) se acerca bastante más. Es la referencia que pide el [proyecto](../../proyecto.qmd).
 
 $O(N^2)$ no escala: para $N \gtrsim 10^6$ se usan árboles (Barnes–Hut, $O(N \log N)$) o multipolos (FMM, $O(N)$); para cargas en una caja periódica, Ewald/PME con FFT (encuentro 10).

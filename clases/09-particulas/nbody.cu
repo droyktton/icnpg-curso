@@ -5,21 +5,26 @@
 //     a_i = sum_j  m_j (r_j - r_i) / (|r_j - r_i|² + eps²)^(3/2)
 //
 // Son N² interacciones de ~20 FLOPs: con N grande, la cuenta está limitada por el cómputo
-// (cada posición leída se usa N veces). Versiones:
+// (cada posición leída se usa N veces). Las versiones siguen los pasos de mini-nbody de
+// Mark Harris (github.com/harrism/mini-nbody):
 //
-//   nbody CPU (1 hilo)      referencia serial, solo para N <= 2^14
-//   nbody global            un hilo por cuerpo, recorre todos los j leyendo de la memoria
-//                           global (la caché L1/L2 ayuda, pero cada bloque lee todo)
-//   nbody shared            el bloque carga un "tile" de posiciones en memoria compartida
-//                           y todos sus hilos lo usan (GPU Gems 3, cap. 31)
-//   nbody shared unroll     lo mismo, desenrollando el lazo interno
+//   nbody CPU (1 hilo)        referencia serial, solo para N <= 2^14
+//   nbody 1 AoS               el port directo: un arreglo de structs {x,y,z,vx,vy,vz,m};
+//                             cada hilo recorre todos los j en la memoria global
+//   nbody 2 float4            posiciones y masa en un float4, aparte de las velocidades:
+//                             una carga de 16 bytes en lugar de cuatro de 4, y la caché no
+//                             se llena de velocidades (el paso "SoA" de mini-nbody)
+//   (paso 3: compilar con -ftz=true -DFTZ: los denormales se redondean a 0 y rsqrtf
+//    necesita menos instrucciones; las versiones se llaman "... ftz")
+//   nbody 4 shared            el bloque carga un "tile" de posiciones en memoria compartida
+//                             y todos sus hilos lo usan (GPU Gems 3, cap. 31)
+//   nbody 5 shared unroll     lo mismo, desenrollando el lazo interno
 //
 // Se verifica contra la CPU en double, en los primeros 64 cuerpos.
 //
-// La progresión es la de mini-nbody de Mark Harris (github.com/harrism/mini-nbody), que
-// además prueba estructura de arreglos (SoA) y -ftz=true.
-//
 // Compilar:  nvcc -O3 -arch=native nbody.cu -o nbody
+//            nvcc -O3 -arch=native -ftz=true -DFTZ nbody.cu -o nbody_ftz      (paso 3)
+// Ver el código de máquina:  cuobjdump -sass nbody | grep -E "Function|LDG|MUFU"
 // Correr:    ./nbody [log2N] [--csv]    (por defecto N = 2^15)
 
 #include <algorithm>
@@ -60,7 +65,20 @@ __device__ __forceinline__ float3 interaccion(float4 pi, float4 pj, float3 a) {
     return a;
 }
 
-// v1: cada hilo recorre todos los cuerpos en la memoria global.
+// v1: el port directo, con un arreglo de structs (AoS) como en el código serial.
+struct Cuerpo { float x, y, z, vx, vy, vz, m; };
+
+__global__ void acel_aos(const Cuerpo* c, float3* acel, int n) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    float4 pi = make_float4(c[i].x, c[i].y, c[i].z, c[i].m);
+    float3 a = make_float3(0, 0, 0);
+    for (int j = 0; j < n; j++)                   // cuatro cargas de 4 bytes por cuerpo
+        a = interaccion(pi, make_float4(c[j].x, c[j].y, c[j].z, c[j].m), a);
+    acel[i] = a;
+}
+
+// v2: posición y masa en un float4 (una carga de 16 bytes); todo el resto igual.
 __global__ void acel_global(const float4* pos, float3* acel, int n) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n) return;
@@ -70,7 +88,7 @@ __global__ void acel_global(const float4* pos, float3* acel, int n) {
     acel[i] = a;
 }
 
-// v2: de a tiles de blockDim cuerpos. Cada hilo carga uno a la memoria compartida y
+// v4: de a tiles de blockDim cuerpos. Cada hilo carga uno a la memoria compartida y
 // después todos los hilos del bloque usan los blockDim cuerpos del tile.
 template <int UNROLL>
 __global__ void acel_shared(const float4* pos, float3* acel, int n) {
@@ -221,12 +239,26 @@ int main(int argc, char** argv) {
         return error(ha);
     };
 
-    auto t = medir([&] { acel_global<<<grid, BLOCK>>>(dpos, dacel, n); });
-    reportar("nbody global", t, inter, traer());
+#ifdef FTZ
+    const std::string suf = " ftz";
+#else
+    const std::string suf = "";
+#endif
+    std::vector<Cuerpo> hc(n);
+    for (int i = 0; i < n; i++) hc[i] = {h[i].x, h[i].y, h[i].z, 0, 0, 0, h[i].w};
+    Cuerpo* dc;
+    CUDA_CHECK(cudaMalloc(&dc, n * sizeof(Cuerpo)));
+    CUDA_CHECK(cudaMemcpy(dc, hc.data(), n * sizeof(Cuerpo), cudaMemcpyHostToDevice));
+
+    auto t = medir([&] { acel_aos<<<grid, BLOCK>>>(dc, dacel, n); });
+    reportar(("nbody 1 AoS" + suf).c_str(), t, inter, traer());
+    t = medir([&] { acel_global<<<grid, BLOCK>>>(dpos, dacel, n); });
+    reportar(("nbody 2 float4" + suf).c_str(), t, inter, traer());
     t = medir([&] { acel_shared<1><<<grid, BLOCK>>>(dpos, dacel, n); });
-    reportar("nbody shared", t, inter, traer());
+    reportar(("nbody 4 shared" + suf).c_str(), t, inter, traer());
     t = medir([&] { acel_shared<8><<<grid, BLOCK>>>(dpos, dacel, n); });
-    reportar("nbody shared unroll", t, inter, traer());
+    reportar(("nbody 5 shared unroll" + suf).c_str(), t, inter, traer());
+    CUDA_CHECK(cudaFree(dc));
 
     if (!g_csv)
         printf("\nGFLOP/s con %g FLOPs por interacción; el pico FP32 lo da ./propiedades (clase 1).\n",
