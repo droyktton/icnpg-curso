@@ -7,6 +7,21 @@ Curso de programación paralela en GPUs con el modelo de CUDA, orientado a estud
 de física e ingeniería. Cada encuentro tiene sus slides, un notebook de Colab y su código en la carpeta
 [`clases/`](https://github.com/droyktton/icnpg-curso/tree/main/clases).
 
+## Objetivos
+
+El objetivo central del curso es que cada estudiante pueda **llevar a la GPU un código serial**, propio o de su área, y **medir y entender la performance** de las dos versiones: cuánto tarda cada una, por qué, y qué la limita.
+
+Al terminar, deberían poder:
+
+1. **Razonar sobre el hardware**: el modelo de ejecución y de memoria de CUDA (hilos, bloques, warps, jerarquía de memoria) lo suficiente para explicar por qué un código es rápido o lento. Por eso el curso se apoya en CUDA C++, que muestra lo que pasa en la GPU.
+2. **Medir en serio**: tiempos confiables, comparación con los techos del hardware (ancho de banda y cómputo, el *roofline*) y con una versión de CPU razonable, no con un serial descuidado.
+3. **Optimizar en tres niveles**: el **algoritmo** (hacer menos trabajo o un trabajo distinto), la **estrategia de paralelización** (qué se reparte, cómo y dónde viven los datos) y la **implementación** (accesos a memoria, fusión, precisión, bibliotecas).
+4. **Verificar**: que la versión paralela dé lo mismo que la serial, con una tolerancia que se pueda justificar.
+5. **Usar lo que ya existe**: los patrones paralelos (map, reducción, scan, histograma, esténcil) y las bibliotecas (Thrust/CUB, cuRAND, cuBLAS, cuFFT, cuSPARSE, y CuPy desde Python), en problemas de física e ingeniería.
+6. **Trabajar en un cluster** con sistema de colas.
+
+**Qué no es el curso**: no es un curso de aprendizaje automático (las GPUs y la IA se miran desde el costo y el hardware), no cubre varias GPUs ni MPI, ni otros lenguajes o modelos (Fortran, Julia, OpenACC, SYCL), ni busca exprimir el último porcentaje con detalles de una arquitectura concreta. **Criterio para decidir contenidos**: un tema entra si ayuda a paralelizar, medir o entender la performance de un código científico.
+
 ## Cronograma
 
 16 encuentros de 4 horas, dos por semana. El curso se concentra en **CUDA C++**, que muestra lo que pasa en el hardware y permite la máxima performance, y en **Python** (CuPy, PyTorch) para trabajar a alto nivel.
