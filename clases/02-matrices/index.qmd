@@ -104,6 +104,8 @@ La panadería falla en lo central: **la harina se gasta, los datos no**. Un dato
 
 ¿Por qué funciona mejor? ¿Y dónde falla esta?
 
+Y para sentirlo en el cuerpo: [La GPU humana](../../juego/index.html), cada uno es un hilo.
+
 ## Matrices en memoria
 
 C y C++ guardan una matriz **por filas** (*row-major*): el elemento $(i, j)$ de una matriz $N \times N$ está en

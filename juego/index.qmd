@@ -1,0 +1,167 @@
+---
+title: "La GPU humana"
+subtitle: "Un juego para sentir la memoria, los warps y el roofline"
+lang: es
+format:
+  html:
+    toc: true
+---
+
+Cada estudiante es un **hilo**. Los agrupamos en **warps** y en **bloques**, les llevamos los datos desde una **memoria global** lenta, y medimos. Al final dibujan el **roofline** de su propia GPU humana con los números que ellos mismos midieron.
+
+La idea es que lo sientan: un hilo sentado sin hacer nada, esperando un sobre, vale más que cualquier explicación de "limitado por la memoria".
+
+- **Cuándo:** al final del [encuentro 2](../clases/02-matrices/index.html), cuando ya vieron coalescing, memoria compartida y roofline. También se puede partir (ver [abajo](#variantes)).
+- **Cuánto:** unos 40 minutos para las rondas 1 a 5.
+- **Con cuántos:** pensado para 32 (4 mesas × 2 warps × 4 hilos). Con menos, menos mesas: hay una opción del generador.
+- **Materiales:** [`materiales.pdf`](materiales.pdf) para imprimir (A4), generado por [`materiales.py`](https://github.com/droyktton/icnpg-curso/blob/main/juego/materiales.py).
+
+## Las piezas
+
+| GPU | En el aula |
+|---|---|
+| hilo | cada estudiante, con su cartel: hilo, warp, mesa |
+| warp | 4 estudiantes seguidos (hilos 0–3, 4–7, …). **Se mueven juntos**: el líder del warp (lugar 0) marca cada paso, y nadie avanza hasta que los 4 terminaron el anterior |
+| bloque / SM | una mesa con 2 warps (8 estudiantes) y una hoja en el medio: la **memoria compartida** |
+| memoria global | una mesa al frente con los sobres |
+| línea de memoria | **un sobre = 4 tarjetas consecutivas**. El sobre no se abre en la memoria: viaja entero, aunque se use una sola tarjeta (un libro no se rompe) |
+| ancho de banda y latencia | **un solo repartidor**, que lleva **un sobre por viaje**. Cada viaje es caminar ida y vuelta: eso es la latencia |
+| el *host* | el docente: lee la consigna de la ronda (el kernel) y dice "¡ya!" (el lanzamiento) |
+| el perfilador | un estudiante con cronómetro y la hoja del perfilador |
+
+**Reglas fijas para todas las rondas:**
+
+1. Un hilo solo puede trabajar con tarjetas que tiene en la mano o en la hoja compartida de su mesa.
+2. Para pedir un sobre, el líder del warp levanta la mano y dice cuál (por ejemplo "A[4–7]"). El repartidor atiende los pedidos por orden.
+3. Los resultados se escriben en la hoja de resultados del warp. Cuando el warp termina, el repartidor la lleva a la memoria global: **también es un viaje**.
+4. La ronda termina cuando todas las hojas de resultados están en la memoria global. El perfilador para el reloj.
+
+Si la clase es grande, se puede poner **dos repartidores**: es duplicar el ancho de banda. Pero que siempre haya **menos repartidores que warps**.
+
+## Antes de empezar
+
+- Imprimir y cortar las tarjetas. Armar los sobres con su rótulo (las tarjetas amarillas) y ordenarlos por ronda en la mesa de la memoria global.
+- Repartir los carteles. Los hilos de un mismo warp, sentados juntos; dos warps por mesa.
+- En cada mesa: una hoja en blanco (la compartida) y las hojas de resultados de sus warps.
+- Elegir repartidor y perfilador. El perfilador anota en su hoja, para cada ronda: tiempo, operaciones, tarjetas leídas y escritas, y viajes.
+
+## Ronda 1: suma de vectores
+
+**Consigna:** `C[i] = A[i] + B[i]`. Cada hilo, su $i$.
+
+Cada warp necesita dos sobres: el de A y el de B de sus 4 hilos. La cuenta tarda un segundo; el sobre, mucho más.
+
+**Qué observar:** casi todos están sentados esperando. El repartidor no para. Hay 8 warps, 16 sobres de ida y 8 hojas de vuelta: 24 viajes para 32 sumas.
+
+**Qué anotar:** 32 operaciones; $32 + 32 = 64$ tarjetas leídas y 32 escritas. $I = 32/96 \approx 0{,}33$.
+
+**El techo de memoria $B$:** tarjetas movidas por minuto en esta ronda. Es la medida del repartidor.
+
+**La moraleja:** **limitado por la memoria.** Hilos más rápidos no cambiarían nada.
+
+## Ronda 2: coalescing
+
+**2a. Contiguo.** `C[i] = 2 * X[i]`. Cada warp pide un sobre (X[0–3] para el warp 0) y sus 4 hilos usan las 4 tarjetas.
+
+**2b. Salteado.** `C[i] = 2 * X[4*i]`. El hilo 0 necesita X[0], el hilo 1 X[4], el 2 X[8]… Cada uno está en un sobre distinto, y el sobre viaja entero: **4 sobres por warp para usar una tarjeta de cada uno**.
+
+**Qué observar:** las mismas 32 operaciones, el cuádruple de viajes. Las tarjetas que llegan y no se usan **también cuentan** como leídas: el repartidor las cargó igual.
+
+**Qué anotar:** 2a: 32 leídas. 2b: 128 leídas. $I$ baja 4 veces.
+
+**La moraleja:** la memoria entrega bloques enteros. Hilos consecutivos tienen que leer direcciones consecutivas.
+
+## Ronda 3: mucho cálculo por dato
+
+**Consigna:** cada hilo recibe un número $y$ y le aplica **5 veces** $y \to y^2 \bmod 97$. Vale calculadora del celular.
+
+**Qué observar:** el repartidor entrega los 8 sobres rápido y se queda esperando. Ahora los que no paran son los hilos.
+
+**Qué anotar:** contar **2 operaciones por paso** (multiplicar y reducir): $32 \times 5 \times 2 = 320$ operaciones, 32 leídas y 32 escritas. $I = 5$.
+
+**El techo de cálculo $F$:** operaciones por minuto de toda la clase, contando desde que el último sobre llegó a su mesa (con los datos ya en la mano).
+
+**La moraleja:** **limitado por el cálculo.** Con $I$ grande, un repartidor más rápido no cambiaría nada.
+
+## Ronda 4: memoria compartida y `__syncthreads()`
+
+**Consigna:** `C[i] = Z[i] * (W[0] + W[1] + ... + W[7])`. Cada mesa tiene su vector W de 8 números (sobres W0, W1, …), y cada hilo, su Z.
+
+**4a. Sin compartida.** Cada hilo necesita los 8 números de W de su mesa. No se pueden pasar tarjetas: cada warp pide sus propios dos sobres de W. *(Si se quiere exagerar: cada hilo pide los suyos.)*
+
+**4b. Con compartida.** Cada mesa pide W **una sola vez**. Cada hilo del primer warp copia un número de W a la hoja compartida; un hilo suma los 8 y escribe la suma en la hoja. Recién entonces todos pueden leerla.
+
+- Antes de que nadie lea la hoja, el docente (o el líder de la mesa) grita **"¡sync!"**: todos esperan a que la hoja esté completa.
+- **Variante para mostrar el bug:** dejar que un hilo lea la hoja antes del sync. Le da mal, y no siempre igual: depende de quién llegó primero. Eso es una condición de carrera.
+
+**Qué observar:** en 4b, menos viajes y menos tiempo. Las lecturas de la hoja compartida no se cuentan: no las hace el repartidor.
+
+**Qué anotar:** en 4a, $8 \times 8 = 64$ tarjetas de W (o 256 si cada hilo pide las suyas) más 32 de Z; en 4b, $4 \times 8 = 32$ de W más 32 de Z.
+
+**La moraleja:** es lo que hacen los tiles. Un dato que traen de la global una vez y leen muchos hilos sube $I$.
+
+## Ronda 5: divergencia
+
+**Consigna:** si tu número es **par**, calculá $7n + 3$; si es **impar**, $5n - 2$.
+
+El warp ejecuta **una instrucción por vez para los 4**:
+
+1. El líder dice "¡los pares!": los pares calculan; los impares esperan quietos.
+2. El líder dice "¡los impares!": calculan los impares; los pares esperan.
+
+Si en el warp son todos pares, o todos impares, el paso que no corresponde se saltea.
+
+**5a. Mezclados** (sobres M): los números vienen en cualquier orden. Casi todos los warps tienen pares e impares, y hacen los dos pasos.
+
+**5b. Ordenados** (sobres O): los mismos números, primero los pares y después los impares. Casi todos los warps hacen un solo paso.
+
+**Qué observar:** con los datos ordenados, la mitad de los pasos. Las respuestas dicen cuántos warps divergen en cada caso.
+
+**La moraleja:** los 32 hilos de un warp comparten la instrucción. Un `if` que los separa cuesta las dos ramas.
+
+## Ronda 6 (opcional): esconder la latencia
+
+**Consigna:** la de la ronda 1, pero cada mesa tiene **una sola calculadora**, que hace de núcleo: solo el warp que la tiene puede calcular.
+
+- **Con un warp por mesa:** el warp pide sus sobres, espera, calcula, devuelve. La calculadora está quieta mientras espera.
+- **Con dos warps por mesa:** mientras un warp espera su sobre, el otro usa la calculadora.
+
+**La moraleja:** la GPU necesita muchos más hilos que núcleos para tener siempre a alguien listo para calcular. Eso es la ocupación del encuentro 4.
+
+## El cierre: el roofline en el pizarrón
+
+Con la hoja del perfilador, para cada ronda:
+
+$$P = \frac{\text{operaciones}}{\text{tiempo}}, \qquad I = \frac{\text{operaciones}}{\text{tarjetas leídas} + \text{tarjetas escritas}}$$
+
+1. En la plantilla (escala log-log), trazar la rampa de la memoria: $P = I \times B$, con $B$ de la ronda 1.
+2. Trazar el techo de cálculo: $P = F$, con $F$ de la ronda 3.
+3. Ubicar cada ronda. Esperable:
+   - la 1 y la 2b, sobre la rampa, abajo a la izquierda;
+   - la 2a, un poco más arriba que la 2b;
+   - la 3, contra el techo;
+   - la 4b, a la derecha de la 4a.
+
+**Preguntas para cerrar:**
+
+- ¿Qué ronda mejoraría con un repartidor más rápido? ¿Cuál con hilos más rápidos?
+- ¿Dónde está el quiebre del roofline de la GPU humana? ¿Y el de la T4 (25 operaciones por byte)? ¿Por qué el de la GPU real es tanto más alto?
+- La ronda 5 no se mueve en $I$, pero tardó distinto. ¿Por qué el roofline no la ve?
+- ¿En qué se parece el juego a la GPU real? ¿Y en qué no?
+
+Para la última pregunta, algunas diferencias: en la GPU hay miles de hilos y cientos de pedidos de memoria en vuelo a la vez (acá, un repartidor); una línea de memoria son 32 o 128 bytes; un warp son 32 hilos; y las cachés guardan copias que a veces evitan el viaje.
+
+## Variantes
+
+- **Partido en tres encuentros:**
+  - en el [encuentro 1](../clases/01-primer-kernel/index.html), las rondas 1 y 3, para la moraleja de la memoria;
+  - en el [encuentro 2](../clases/02-matrices/index.html), las rondas 2 y 4, con el roofline;
+  - en el [encuentro 3](../clases/03-reduccion/index.html), la ronda 5 y una reducción por mesa: sumar los 8 números de la mesa **por pares**, en 3 pasos ($8 \to 4 \to 2 \to 1$), en vez de 7 pasos en fila. Hace falta un "¡sync!" entre paso y paso.
+- **Clase chica:** `python materiales.py --mesas 2` genera los materiales para 16.
+- **Clase grande:** más mesas (`--mesas 6` para 48) y dos repartidores.
+
+## Para el docente
+
+- La última página del PDF tiene las **respuestas** de todas las rondas: sirven para verificar las hojas de resultados. Un resultado mal en la ronda 4b suele ser alguien que no esperó el sync.
+- Lo que importa no son los números exactos sino **las razones**: cuántas veces más viajes en la 2b que en la 2a, cuánto bajó el tiempo de la 4a a la 4b. Con 20 o 40 estudiantes, las razones son las mismas.
+- Las tarjetas no se gastan: imprimirlas una vez y guardarlas en los sobres.

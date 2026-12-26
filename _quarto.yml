@@ -5,6 +5,7 @@ project:
     - index.qmd
     - cluster.qmd
     - proyecto.qmd
+    - juego/index.qmd
     - clases/*/index.qmd
     - clases/*/guia.qmd
     - clases/*/charla.qmd
@@ -22,6 +23,8 @@ website:
         text: Cluster
       - href: proyecto.qmd
         text: Proyecto final
+      - href: juego/index.qmd
+        text: La GPU humana
     right:
       - icon: github
         href: "https://github.com/droyktton/icnpg-curso"
