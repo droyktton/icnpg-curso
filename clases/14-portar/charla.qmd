@@ -228,6 +228,20 @@ El mapa reproduce las regiones de Pearson (1993): manchas para $F$ chico, laberi
 
 [Decir qué no se sabe, y por qué, suma. Esconderlo resta.]{.comentario}
 
+## El cuello de botella, versión por versión
+
+| Versión | Mceldas/s | Qué la limita |
+|---|---|---|
+| 0 · serial | 294 | el esténcil, en un núcleo |
+| 1 · CPU, 12 hilos | 2 081 | los núcleos y la memoria de la CPU |
+| 2 · GPU ingenua | 131 | las copias por PCIe (~8 GB/s) |
+| 3 · GPU residente | 5 038 | el cálculo en FP64 (1/64 en esta GPU) |
+| 4 · GPU `float` | 28 369 | la memoria (o la L2, con $N = 512$) |
+
+Cada versión ataca el cuello de botella de la anterior y destapa el siguiente. Con la 4, lo que limita es un **techo del hardware**: para ganar más, hay que cambiar el algoritmo.
+
+[Una tabla que resume el análisis: no solo **cuánto** dio cada versión, sino **qué** la limita. Es la slide que más dice del proyecto.]{.comentario}
+
 ## Conclusiones
 
 1. La decisión que más pesó fue **dónde viven los datos** (38×), no el kernel.

@@ -190,6 +190,21 @@ paso_gs<<<grilla, bloque>>>(u, v, un, vn, N, F, k);            // M sistemas, un
 - Entre 2 y 3 no cambió ni una línea del kernel: solo la estrategia. **30×**.
 - La tabla real la completan ustedes, en Colab y en el cluster.
 
+## El cuello de botella se mueve
+
+Cada optimización ataca lo que limita **en ese momento**, y destapa lo siguiente (Amdahl, versión por versión):
+
+| Versión | Qué la limita | Qué lo destapa |
+|---|---|---|
+| serial | el esténcil (94 % del tiempo) | paralelizarlo |
+| GPU ingenua | las copias por PCIe | datos residentes |
+| GPU residente, `double` | el cálculo en FP64 (GPUs de consumo) | `float` |
+| GPU `float` | el ancho de banda de la memoria | **un techo del hardware** |
+| barrido uno por uno | la latencia de lanzamiento | un lanzamiento para todos |
+
+- Por eso se **vuelve a medir** después de cada cambio: lo que era despreciable pasa a mandar.
+- Cuando lo que limita es un techo del hardware, la implementación ya no da mucho más. Lo que queda es **hacer menos trabajo**.
+
 ## ¿Y el algoritmo?
 
 Hasta acá, el mismo método numérico en todas las versiones. Pero:
