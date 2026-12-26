@@ -67,6 +67,25 @@ P \le \min\left(F_\text{pico},\; I \times B_\text{pico}\right)$$
 
 El algoritmo fija la $I$ máxima; **la implementación decide cuánto se aprovecha**. Eso hacen los tiles.
 
+## Para pensar: una analogía
+
+Busquen una analogía para el roofline, y pónganla a prueba: ¿qué es $F_\text{pico}$, qué es $B_\text{pico}$, qué es $I$? ¿Qué serían los tiles?
+
+. . .
+
+Una posible: **una panadería**.
+
+| GPU | Panadería |
+|---|---|
+| $F_\text{pico}$ | cuántos bizcochitos por segundo pueden hornear los panaderos |
+| $B_\text{pico}$ | cuántos kg por segundo trae el camión desde el depósito |
+| $I$ | la receta: bizcochitos por kg de ingredientes |
+| $P \le \min(F, I \times B)$ | se hornea lo que permitan los panaderos o el camión, lo que sea menor |
+| suma de vectores | una receta que gasta mucho por bizcochito: los panaderos esperan al camión |
+| tiles | bajar una bolsa a la mesada y que la usen 16 panaderos, en vez de ir 16 veces al depósito |
+
+¿Dónde deja de funcionar la analogía?
+
 ## Matrices en memoria
 
 C y C++ guardan una matriz **por filas** (*row-major*): el elemento $(i, j)$ de una matriz $N \times N$ está en
