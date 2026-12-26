@@ -156,6 +156,21 @@ $$P = \frac{\text{operaciones}}{\text{tiempo}}, \qquad I = \frac{\text{operacion
 
 Para la última pregunta, algunas diferencias: en la GPU hay miles de hilos y cientos de pedidos de memoria en vuelo a la vez (acá, un repartidor); una línea de memoria son 32 o 128 bytes; un warp son 32 hilos; y las cachés guardan copias que a veces evitan el viaje.
 
+## Esto ya se hizo
+
+::: {.callout-tip appearance="simple"}
+## Computadoras humanas
+
+Antes de las máquinas, *computadora* era un oficio, y lo ejercían sobre todo mujeres.
+
+- **Harvard, fines del siglo XIX.** El grupo de Edward Pickering clasificaba a mano los espectros de cientos de miles de estrellas. De ahí salieron Henrietta Leavitt, que encontró la relación período–luminosidad de las cefeidas, y Annie Jump Cannon, con la clasificación espectral que todavía usamos.
+- **La fábrica de pronósticos de Richardson (1922).** Lewis Fry Richardson imaginó predecir el tiempo con 64 000 personas en un teatro esférico. Cada una calculaba su región del globo con los valores de sus vecinas, y un director en el centro marcaba el ritmo con luces para que nadie se adelantara. Es una grilla con un esténcil y un `__syncthreads()`, como en Gray–Scott.
+- **Los Álamos (1943–45).** Las implosiones se calculaban con calculadoras mecánicas. Lo hacía un grupo formado en buena parte por mujeres, muchas de ellas esposas de los científicos. Según cuenta Feynman, mientras esperaban las máquinas de IBM organizaron el cálculo como una línea de montaje: cada persona hacía una sola operación y las tarjetas pasaban de mano en mano. Además corrían varios problemas a la vez, cada uno con tarjetas de otro color, para que nadie quedara esperando. Es un *pipeline* con trabajo en vuelo para esconder la latencia, la ronda 6.
+- **La ENIAC (1945–46).** Sus primeras programadoras fueron seis mujeres que venían de ese oficio: Kay McNulty, Betty Jennings, Betty Snyder, Marlyn Wescoff, Fran Bilas y Ruth Lichterman.
+
+Cuando jugamos a la GPU humana, repetimos algo que se hizo de verdad, y con lo que se resolvieron problemas reales.
+:::
+
 ## Variantes
 
 - **Partido en tres encuentros:**
