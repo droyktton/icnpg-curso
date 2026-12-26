@@ -1,7 +1,7 @@
 ---
 title: "Una red neuronal desde cero"
 subtitle: "La retropropagación escrita a mano, y autograd como herramienta numérica"
-author: "ICNPG 2027 · Encuentro 13 (borrador)"
+author: "ICNPG 2027 · Encuentro 13"
 lang: es
 format:
   revealjs:

@@ -194,7 +194,7 @@ nvcc -O3 -arch=native -Xptxas -v nbody.cu -o nbody                 # registros p
 | 1 AoS | | 30–40 % |
 | 2 float4 | menos cargas | 35–50 % |
 | 3 (ftz) | menos instrucciones por interacción | + 10–15 % |
-| 4 shared | lecturas de compartida | similar o algo mejor |
+| 4 shared | lecturas de compartida | similar, a veces algo peor |
 | 5 shared unroll | menos control del lazo | 50–75 % |
 
 - El tope: `MUFU.RSQ` va por la SFU, que tiene menos unidades que las FMA.
