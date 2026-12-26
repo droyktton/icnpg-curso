@@ -44,7 +44,7 @@ Cada elemento de $A$ y de $B$ se usa **$N$ veces**: hay **reuso de datos**.
 
 ## Intensidad aritmética y roofline
 
-$$I = \frac{\text{operaciones}}{\text{bytes movidos de y hacia la memoria}}, \qquad
+$$I = \frac{\text{operaciones}}{\text{bytes movidos de y hacia la memoria global}}, \qquad
 P \le \min\left(F_\text{pico},\; I \times B_\text{pico}\right)$$
 
 - $P$: el rendimiento que logra el kernel, en FLOP/s. No puede superar lo que calculan los núcleos ($F_\text{pico}$) ni lo que la memoria alcanza a alimentar ($I \times B_\text{pico}$).
