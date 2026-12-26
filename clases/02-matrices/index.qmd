@@ -44,9 +44,10 @@ Cada elemento de $A$ y de $B$ se usa **$N$ veces**: hay **reuso de datos**.
 
 ## Intensidad aritmética y roofline
 
-$$I = \frac{\text{operaciones}}{\text{bytes leídos de memoria}}, \qquad
+$$I = \frac{\text{operaciones}}{\text{bytes movidos de y hacia la memoria}}, \qquad
 P \le \min\left(F_\text{pico},\; I \times B_\text{pico}\right)$$
 
+- $P$: el rendimiento que logra el kernel, en FLOP/s. No puede superar lo que calculan los núcleos ($F_\text{pico}$) ni lo que la memoria alcanza a alimentar ($I \times B_\text{pico}$).
 - Con $I$ chica manda la memoria; con $I$ grande, el cómputo.
 - En la T4 el quiebre está en $8141 / 320 \approx 25$ flop/byte.
 
