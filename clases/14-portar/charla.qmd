@@ -126,6 +126,47 @@ Antes de tocar la GPU, mejoro la CPU:
 
 [Sin esta slide, cualquier aceleración es sospechosa: puede ser mérito de un serial descuidado.]{.comentario}
 
+## Las versiones de GPU
+
+Todas usan **el mismo kernel**; cambia lo que lo rodea.
+
+::: {.columns}
+::: {.column width="50%"}
+**2 · ingenua**: traducción directa del lazo
+
+``` cpp
+for (it = 0; it < pasos; it++) {
+  copiar(du, u); copiar(dv, v);    // ida
+  paso_gs<<<g, b>>>(du, dv, dun, dvn);
+  copiar(u, dun); copiar(v, dvn);  // vuelta
+  if (it % 10 == 0)
+    obs = promedio(v);             // en la CPU
+}
+```
+:::
+::: {.column width="50%"}
+**3 · residente**: los datos viven en la GPU
+
+``` cpp
+copiar(du, u); copiar(dv, v);      // una vez
+for (it = 0; it < pasos; it++) {
+  paso_gs<<<g, b>>>(du, dv, dun, dvn);
+  swap(du, dun); swap(dv, dvn);    // punteros
+  if (it % 10 == 0)                // en la GPU
+    obs = thrust::reduce(dv, dv + n) / n;
+}
+```
+:::
+:::
+
+| Versión | Qué cambia respecto de la anterior | Nivel |
+|---|---|---|
+| 3 · residente | se copia una vez; el observable con una reducción en la GPU | estrategia |
+| 4 · `float` | la misma versión con `T = float`: la mitad de bytes, FP32 | implementación |
+| 5 · barrido | 64 sistemas $(F, k)$ en un lanzamiento: `blockIdx.z` elige el sistema | estrategia |
+
+[Antes de mostrar números, decir **qué es cada versión** y qué se espera de ella. Cada versión cambia **una** cosa, para poder atribuirle la ganancia.]{.comentario}
+
 ## Resultados
 
 ![](charla/versiones.png){height="400px" fig-align="center"}
@@ -142,7 +183,7 @@ Traducción directa: un kernel por paso, pero $u$ y $v$ viajan a la GPU y vuelve
 - 131 Mceldas/s × 64 bytes ≈ **8 GB/s**: es el PCIe de la laptop, no la GPU.
 - El kernel solo es una fracción chica del tiempo.
 
-**Arreglo** (versión 3): copiar una vez, reducir en la GPU con `thrust::reduce`, bajar la foto solo cuando hace falta. **El kernel no cambió**, y gana **38×**.
+La versión residente elimina esas copias sin tocar el kernel: gana **38×**.
 
 [Explicar un número con una cuenta de servilleta, y comprobar que cierra.]{.comentario}
 
