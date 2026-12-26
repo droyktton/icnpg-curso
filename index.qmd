@@ -41,7 +41,7 @@ Al terminar, deberían poder:
 | 11 | Álgebra lineal densa y rala: cuBLAS, cuSOLVER, cuSPARSE | [encuentro 11](clases/11-algebra-lineal/index.html) *(borrador)* |
 | 12 | Las GPUs y el aprendizaje profundo I: una red es álgebra lineal · precisión y Tensor Cores · atención y FlashAttention · por qué un LLM va tan rápido como su memoria | [encuentro 12](clases/12-gpus-dl/index.html) *(borrador)* · [guía de estudio](clases/12-gpus-dl/guia.html) |
 | 13 | Las GPUs y el aprendizaje profundo II (si hay tiempo): una red desde cero en CUDA · autograd como herramienta numérica | [encuentro 13](clases/13-red-desde-cero/index.html) *(borrador)* · [guía de estudio](clases/13-red-desde-cero/guia.html) |
-| 14 | Propuestas de proyecto y consultas | [pautas](proyecto.qmd) |
+| 14 | Del código serial a la GPU: optimizar en tres niveles (algoritmo, estrategia, implementación) · propuestas de proyecto | [encuentro 14](clases/14-portar/index.html) *(borrador)* · [pautas](proyecto.qmd) |
 | 15 | Proyectos, en clase y en el cluster | [pautas](proyecto.qmd) |
 | 16 | Charlas finales | [pautas](proyecto.qmd) |
 
@@ -64,6 +64,7 @@ Al terminar, deberían poder:
 | 11 | Álgebra lineal densa y rala *(borrador)* | [slides](clases/11-algebra-lineal/index.html) | [`spmv.cu`](https://github.com/droyktton/icnpg-curso/blob/main/clases/11-algebra-lineal/spmv.cu), [`densa_medir.py`](https://github.com/droyktton/icnpg-curso/blob/main/clases/11-algebra-lineal/densa_medir.py) | [notebook](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/11-algebra-lineal/algebra_lineal.ipynb) | [barrido](https://github.com/droyktton/icnpg-curso/tree/main/clases/11-algebra-lineal/cluster) |
 | 12 | Las GPUs y el aprendizaje profundo *(borrador)* | [slides](clases/12-gpus-dl/index.html) | [`dl_medir.py`](https://github.com/droyktton/icnpg-curso/blob/main/clases/12-gpus-dl/dl_medir.py) | [notebook](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/12-gpus-dl/gpus_dl.ipynb) | [roofline](https://github.com/droyktton/icnpg-curso/tree/main/clases/12-gpus-dl/cluster) |
 | 13 | Una red neuronal desde cero, y autograd *(borrador)* | [slides](clases/13-red-desde-cero/index.html) | [`mlp.cu`](https://github.com/droyktton/icnpg-curso/blob/main/clases/13-red-desde-cero/mlp.cu) | [notebook](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/13-red-desde-cero/red_desde_cero.ipynb) | [barrido](https://github.com/droyktton/icnpg-curso/tree/main/clases/13-red-desde-cero/cluster) |
+| 14 | Del código serial a la GPU *(borrador)* | [slides](clases/14-portar/index.html) | [`gs_serial.cpp`](https://github.com/droyktton/icnpg-curso/blob/main/clases/14-portar/gs_serial.cpp) → [`gs_gpu.cu`](https://github.com/droyktton/icnpg-curso/blob/main/clases/14-portar/gs_gpu.cu) | [notebook](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/14-portar/portar.ipynb) | [medición](https://github.com/droyktton/icnpg-curso/tree/main/clases/14-portar/cluster) |
 
 ## Dónde correr
 

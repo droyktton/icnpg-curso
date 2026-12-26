@@ -7,6 +7,8 @@ El proyecto es la parte central de la evaluación. Es **individual**. Cada estud
 
 La idea es partir de lo conocido: casi todos pensamos en serie. Paralelizar un código propio obliga a preguntarse qué depende de qué, que es el corazón del curso. Además, la versión serial es la referencia para **verificar** que la de GPU da bien.
 
+La receta, con un ejemplo completo medido paso a paso (Gray–Scott, de la versión serial a la GPU), está en el [encuentro 14](clases/14-portar/index.html).
+
 ## Qué se entrega
 
 No hay informe escrito. Se entregan dos cosas:
@@ -59,7 +61,7 @@ Se puede usar CUDA C++ o Python (CuPy, Numba). Las bibliotecas (Thrust, CUB, cuB
 | Encuentro | Qué |
 |---|---|
 | hasta el 13 | Elegir el problema. Consultas en clase. |
-| 14 | **Propuesta**: llegar con la versión serial funcionando y perfilada. Presentación de 5 minutos: el problema, dónde está el tiempo, qué piensan paralelizar y cómo van a verificar. |
+| 14 | Primera parte: la receta con un ejemplo completo ([encuentro 14](clases/14-portar/index.html)). Segunda parte, **propuesta**: llegar con la versión serial funcionando y perfilada. Presentación de 5 minutos: el problema, dónde está el tiempo, qué piensan paralelizar y cómo van a verificar. |
 | 15 | Trabajo en clase y en el cluster, con consultas. |
 | 16 | **Charlas finales**. Carpeta en el cluster entregada antes de la charla. |
 

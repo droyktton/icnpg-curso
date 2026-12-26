@@ -1,0 +1,231 @@
+---
+title: "Del código serial a la GPU"
+subtitle: "Optimizar en tres niveles: el algoritmo, la estrategia, la implementación"
+author: "ICNPG 2027 · Encuentro 14 (borrador)"
+lang: es
+format:
+  revealjs:
+    theme: [default, ../../estilo/icnpg.scss]
+    slide-number: true
+    hash-type: number
+    code-copy: true
+    code-line-numbers: false
+    highlight-style: github
+    footer: "[← ICNPG 2027](../../index.html) · Introducción al Cálculo Numérico en Procesadores Gráficos"
+    transition: none
+    width: 1280
+    height: 720
+---
+
+## El objetivo del curso, en un encuentro
+
+Llevar a la GPU un código serial y **medir y entender** la performance de las dos versiones ([objetivos](../../index.html#objetivos)): lo que van a hacer en el proyecto.
+
+Primera parte: un código serial chico de física, llevado a la GPU en pasos. En cada uno: **qué cambia, por qué, cuánto gana, y si sigue dando lo mismo**.
+
+![](evolucion.png){height="180px" fig-align="center"}
+
+Segunda parte: **las propuestas de proyecto**, 5 minutos cada uno, con su serial ya medido ([pautas](../../proyecto.qmd)).
+
+Notebook: [**en Colab**](https://colab.research.google.com/github/droyktton/icnpg-curso/blob/main/clases/14-portar/portar.ipynb). Código: [cuatro versiones](https://github.com/droyktton/icnpg-curso/tree/main/clases/14-portar), de `gs_serial.cpp` a `gs_gpu.cu`.
+
+## Optimizar: tres niveles
+
+| Nivel | Qué se decide | En el curso | Ganancia |
+|---|---|---|---|
+| **Algoritmo** | menos trabajo, u otro | celdas: $O(N^2) \to O(N)$ (9), espectral (10), CG (11) | órdenes de magnitud |
+| **Estrategia** | qué se reparte, dónde viven los datos | ajedrez en Ising (5), ensambles (7), datos residentes (hoy) | 10–100× |
+| **Implementación** | cómo se escribe cada kernel | mini-nbody (9), transpuesta (4), `float` | 1.5–5× |
+
+- Se optimiza **en ese orden**: el mejor kernel de un algoritmo $O(N^2)$ pierde contra un $O(N)$ mediocre.
+- La estrategia a veces **obliga a cambiar el algoritmo**: Metropolis secuencial → tablero de ajedrez.
+- Y en cada nivel: **medir antes y después**. La intuición sobre dónde se va el tiempo suele estar equivocada.
+
+## La receta
+
+1. **Medir el serial**: dónde se va el tiempo (Amdahl: lo que no se acelera termina mandando).
+2. **Guardar una referencia**: el resultado del serial, para comparar cada versión.
+3. **Una CPU razonable**: arreglos planos, compilado con `-O3`, todos los núcleos. La aceleración se mide contra esto, no contra un serial descuidado.
+4. **Estrategia**: qué es paralelo; los datos **se quedan en la GPU**; las reducciones, también en la GPU.
+5. **Implementación**: accesos a memoria, precisión, bibliotecas antes que kernels propios.
+6. **Comparar en serio**: tiempo total, no solo el del kernel; contra los techos del hardware.
+
+# El ejemplo: Gray–Scott {background-color="#0f3d26"}
+
+## Reacción–difusión
+
+$$\partial_t u = D_u \nabla^2 u - u v^2 + F(1 - u), \qquad \partial_t v = D_v \nabla^2 v + u v^2 - (F + k) v$$
+
+Dos sustancias: $u$ se alimenta a tasa $F$, $v$ la consume ($u + 2v \to 3v$) y se elimina a tasa $F + k$. Según $(F, k)$: manchas, laberintos, manchas que se dividen como células (Pearson, 1993).
+
+- Grilla de $N \times N$, bordes periódicos, Euler explícito con $\Delta t = 1$, laplaciano de 5 puntos: **un esténcil** (encuentro 10).
+- Cada 10 pasos, un **observable** ($\langle v \rangle$); cada 500, una **foto** de $u$.
+- Es corto (~100 líneas), tiene física de verdad, y tiene los hábitos de un código serial típico.
+
+## Paso 0: medir el serial
+
+`gs_serial.cpp`: `double**`, `%` para los bordes dentro del lazo, la foto en texto. Correcto, y nada raro.
+
+``` text
+$ ./gs_serial 9 2000                      # N = 512, en un núcleo de la máquina donde se armó esto
+  actualizar    2.399 s  ( 94.2 %)     218.6 Mceldas/s
+  observar      0.037 s  (  1.5 %)
+  guardar       0.112 s  (  4.4 %)
+  total         2.548 s
+```
+
+- **Amdahl**: si solo se acelera "actualizar" (infinitamente), el programa gana como mucho $1 / 0.058 \approx 17\times$. Para ganar más, hay que ocuparse también de observar y guardar.
+- Deja `final_serial.bin`: **la referencia** contra la que se compara cada versión.
+
+## Paso 1: una CPU razonable
+
+`gs_cpu.cpp`: arreglos planos (`u[i*N + j]`), los bordes fuera del lazo interno (sin `%`), la foto en binario, y dos líneas de OpenMP:
+
+``` cpp
+#pragma omp parallel for                     // las filas, repartidas entre los núcleos
+for (int i = 0; i < N; i++) { ... }
+
+#pragma omp parallel for reduction(+ : s)    // el observable
+for (size_t c = 0; c < n; c++) s += v[c];
+```
+
+| | Mceldas/s | |
+|---|---|---|
+| serial (`double**`, `%`) | 219 | |
+| plano, sin `%`, 1 núcleo | 452 | $2\times$ sin paralelizar nada |
+| plano, 4 núcleos | 1486 | $3.3\times$ más |
+
+Y da lo mismo: $\max |u - u_\text{serial}| = 3 \times 10^{-14}$. **Contra esta versión se mide la GPU.**
+
+## Paso 2: la traducción directa
+
+El lazo doble pasa a ser un kernel (un hilo por celda). Todo lo demás queda igual:
+
+``` cpp
+for (int it = 1; it <= pasos; it++) {
+    cudaMemcpy(du, u.data(), bytes, cudaMemcpyHostToDevice);     // ida
+    cudaMemcpy(dv, v.data(), bytes, cudaMemcpyHostToDevice);
+    paso_gs<<<grilla, bloque>>>(du, dv, dun, dvn, N);
+    cudaMemcpy(u.data(), dun, bytes, cudaMemcpyDeviceToHost);    // y vuelta
+    cudaMemcpy(v.data(), dvn, bytes, cudaMemcpyDeviceToHost);
+    ...                                                          // observable y foto en la CPU
+}
+```
+
+**Predicción, antes de medir**: por celda y por paso, el kernel mueve ~32 bytes en la memoria de la GPU (~300 GB/s). Las copias mueven otros 32 bytes por el PCIe (~10 GB/s). ¿Cuántas Mceldas/s como mucho? ¿Le gana a la CPU con OpenMP?
+
+## Paso 3: estrategia, los datos se quedan
+
+`gs_gpu.cu`: **el mismo kernel**. Lo que cambia es dónde viven los datos:
+
+- Se copian a la GPU **una vez**, al principio. Por paso no cruza nada por el PCIe.
+- El observable, con una **reducción en la GPU** (`thrust::reduce`, encuentro 6): viaja un número.
+- La foto copia $u$ a la CPU **solo cuando hace falta**.
+- Los lanzamientos son asincrónicos: la CPU sigue encolando pasos mientras la GPU calcula. Solo se sincroniza para observar o guardar.
+
+**Predicción**: 32 bytes por celda a ~300 GB/s, ¿cuántas Mceldas/s? (El techo real: el ancho de banda medido en el encuentro 1.)
+
+## Paso 4: implementación, `float`
+
+La misma versión residente, en `float`: **la mitad de bytes** por celda. Como el esténcil está limitado por la memoria, debería ir casi el doble de rápido. (En las GeForce, además, la doble precisión hace la cuenta 32–64 veces más lenta, aunque acá no limita.)
+
+Pero **cambia el resultado**:
+
+- En `double`, todas las versiones coinciden con el serial hasta $\sim 10^{-14}$.
+- En `float`, la diferencia crece con los pasos: la formación de patrones **amplifica** las perturbaciones. Después de muchos pasos, el patrón es otro... pero **estadísticamente igual** (la misma longitud de onda, el mismo $\langle v \rangle$).
+
+¿Qué tolerancia se justifica? Depende de qué se quiere medir: un campo punto a punto, o sus propiedades estadísticas.
+
+## Paso 5: estrategia, muchos sistemas a la vez
+
+Para un diagrama de fases hay que correr **muchos $(F, k)$**. Con sistemas chicos ($128 \times 128$ = 16 384 celdas), uno solo **no llena la GPU**.
+
+``` cpp
+// blockIdx.z elige el sistema: cada uno con su (F, k) y sus campos
+dim3 grilla((N + 31) / 32, (N + 7) / 8, M);
+paso_gs<<<grilla, bloque>>>(u, v, un, vn, N, F, k);            // M sistemas, un lanzamiento
+```
+
+::: {.columns}
+::: {.column width="55%"}
+- **Uno por uno**: 64 lanzamientos chicos por paso. Manda la latencia de lanzamiento.
+- **Todos juntos**: un lanzamiento con 1 millón de hilos.
+- Es la idea de los ensambles del encuentro 7, y de los "muchos minimizadores a la vez" del 13.
+:::
+::: {.column width="45%"}
+![](mapa.png){height="330px"}
+:::
+:::
+
+## Lo que se espera (a confirmar midiendo)
+
+| Versión | Mceldas/s (orden de magnitud) | Qué la limita |
+|---|---|---|
+| 0 serial | 200 | `%`, `double**`, un núcleo |
+| 1 CPU, 4 núcleos | 1 500 | ancho de banda de la CPU, núcleos |
+| 2 GPU ingenua | 200–400 | **el PCIe** |
+| 3 GPU residente | 5 000–10 000 | ancho de banda de la GPU |
+| 4 GPU `float` | 10 000–20 000 | ancho de banda (la mitad de bytes) |
+
+- La versión 2 puede ser **más lenta que la CPU**: es el error más común al portar.
+- Entre 2 y 3 no cambió ni una línea del kernel: solo la estrategia. **30×**.
+- La tabla real la completan ustedes, en Colab y en el cluster.
+
+## ¿Y el algoritmo?
+
+Hasta acá, el mismo método numérico en todas las versiones. Pero:
+
+- $\Delta t$ está limitado por la **estabilidad** del esquema explícito ($D_u \Delta t \le 1/4$, encuentro 10). Un método **semi-implícito** (difusión implícita en Fourier, reacción explícita) permite pasos más largos, a cambio de dos FFTs por paso.
+- ¿Hacen falta 20 000 pasos? Lo que importa es el **tiempo hasta la respuesta** con la precisión que se necesita, no las Mceldas/s.
+- ¿Hace falta medir $\langle v \rangle$ cada 10 pasos, o guardar la foto en texto?
+
+**Regla**: antes de optimizar un kernel, preguntarse si se puede hacer **menos trabajo**.
+
+## Para su proyecto
+
+1. Elegir un código serial **que entiendan** y que tarde lo suficiente como para que valga la pena.
+2. Medirlo por partes; estimar con Amdahl cuánto se puede ganar.
+3. Guardar resultados de referencia, y decidir **qué tolerancia** tiene sentido.
+4. Una versión de CPU razonable (con OpenMP si es fácil).
+5. Primero los datos residentes y lo grueso en la GPU; después afinar.
+6. En cada paso: medir, verificar, y anotar qué cambió. **Eso es el informe.**
+7. Comparar con los techos: ¿qué fracción del ancho de banda o del pico se usa?
+
+## Medición en serio: del Colab al cluster
+
+``` bash
+cd clases/14-portar/cluster
+sbatch job_slurm.sh                 # con SGE: qsub job_sge.sh (pide 4 núcleos para OpenMP)
+python graficar.py resultados/*.csv
+```
+
+**Solo desde el CAB** (no hay acceso desde afuera): lancen el job **en los últimos 15–20 minutos de la clase** y, antes de irse, copien `resultados/` a su máquina con `scp`.
+
+- `medir.sh` corre las cinco versiones con $N = 2^8 \dots 2^{11}$ y el barrido de $(F, k)$.
+- `graficar.py`: en qué se va el tiempo de cada versión, Mceldas/s vs $N$, la aceleración respecto del serial, el error contra la referencia y el mapa de patrones.
+
+Detalles: [guía del cluster](../../cluster.qmd) y [plantilla del informe](https://github.com/droyktton/icnpg-curso/blob/main/plantillas/informe_performance.md).
+
+## Para llevarse
+
+1. Optimizar en tres niveles, en orden: **algoritmo**, **estrategia**, **implementación**.
+2. Medir el serial por partes antes de tocar nada. Guardar una referencia.
+3. Comparar contra una **CPU razonable**, no contra el serial descuidado.
+4. La decisión que más pesa al portar: **los datos se quedan en la GPU**.
+5. Verificar en cada paso, con una tolerancia que se pueda justificar.
+
+## Tarea
+
+1. **Informe de performance** (se mide en clase, se escribe en casa): las cinco versiones en Colab y en una GPU del cluster, con la [plantilla](https://github.com/droyktton/icnpg-curso/blob/main/plantillas/informe_performance.md). Para cada paso: cuánto ganó y por qué, y qué fracción del ancho de banda pico usa la versión residente.
+2. **Compilar el serial con `-O0`** y medir. ¿Cuánto de la "aceleración de la GPU" es en realidad culpa del compilador?
+3. **Memoria compartida**: tiles con halo para la versión residente (encuentro 10). ¿Cuánto gana? ¿Por qué tan poco (o tanto)?
+4. **Un código, dos backends**: escribir el paso como un funtor de Thrust con `for_each` sobre un `counting_iterator`, y compilarlo para la GPU y para la CPU (backend OpenMP, encuentro 6). ¿Cuánto se pierde contra el kernel escrito a mano?
+5. **Su proyecto**: el paso 0 de la receta (medir su código serial por partes) para la próxima clase.
+
+## Referencias
+
+- J. E. Pearson, "Complex patterns in a simple system", *Science* **261**, 189 (1993): el mapa de patrones de Gray–Scott.
+- G. M. Amdahl, "Validity of the single processor approach to achieving large scale computing capabilities", *AFIPS Conf. Proc.* **30**, 483 (1967).
+- G. Hager y G. Wellein, *Introduction to High Performance Computing for Scientists and Engineers* (CRC Press, 2010): medir, modelos de performance, cómo comparar con honestidad.
+- S. Williams, A. Waterman y D. Patterson, "Roofline: an insightful visual performance model for multicore architectures", *Commun. ACM* **52**, 65 (2009).
+- NVIDIA, [*CUDA C++ Best Practices Guide*](https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/): el ciclo "evaluar, paralelizar, optimizar, desplegar" (APOD).
