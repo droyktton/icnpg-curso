@@ -45,7 +45,7 @@ Al terminar, deberían poder:
 | 15 | Proyectos, en clase y en el cluster | [pautas](proyecto.qmd) |
 | 16 | Charlas finales | [pautas](proyecto.qmd) |
 
-**Para jugar en clase**: [La GPU humana](juego/index.qmd), cada estudiante hace de hilo y miden el roofline de su propia GPU (encuentros 1 a 3).
+**Para jugar en clase (opcional)**: [La GPU humana](juego/index.qmd), cada estudiante hace de hilo y miden el roofline de su propia GPU (encuentros 1 a 3).
 
 **Evaluación**: 80 % de asistencia, participación en clase (ejercicios e informes de performance) y un [proyecto propio](proyecto.qmd) (versión serial y versión GPU, comparadas) con su charla, con el código documentado para que corra en el cluster.
 

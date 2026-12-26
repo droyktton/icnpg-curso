@@ -11,8 +11,13 @@ Cada estudiante es un **hilo**. Los agrupamos en **warps** y en **bloques**, les
 
 La idea es que lo sientan: un hilo sentado sin hacer nada, esperando un sobre, vale más que cualquier explicación de "limitado por la memoria".
 
+::: {.callout-note}
+## Es opcional
+Nada del curso depende del juego. Si falta tiempo, la **versión corta** (rondas 1 y 3, unos 15 minutos) alcanza para la idea principal: con poco cálculo por dato los hilos esperan al repartidor; con mucho, el repartidor espera a los hilos.
+:::
+
 - **Cuándo:** al final del [encuentro 2](../clases/02-matrices/index.html), cuando ya vieron coalescing, memoria compartida y roofline. También se puede partir (ver [abajo](#variantes)).
-- **Cuánto:** unos 40 minutos para las rondas 1 a 5.
+- **Cuánto:** unos 40 minutos para las rondas 1 a 5; unos 15 para la versión corta (rondas 1 y 3). Son estimaciones: no está probado en el aula.
 - **Con cuántos:** pensado para 32 (4 mesas × 2 warps × 4 hilos). Con menos, menos mesas: hay una opción del generador.
 - **Materiales:** [`materiales.pdf`](materiales.pdf) para imprimir (A4), generado por [`materiales.py`](https://github.com/droyktton/icnpg-curso/blob/main/juego/materiales.py).
 
