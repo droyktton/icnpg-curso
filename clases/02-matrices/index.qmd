@@ -99,7 +99,7 @@ La panadería falla en lo central: **la harina se gasta, los datos no**. Un dato
 | $I$ | cuentas por cada página que llega |
 | SM y compartida | cada grupo tiene su mesa: lo que está ahí lo leen todos |
 | tiles | pedir el capítulo una vez y dejarlo en la mesa del grupo |
-| coalescing | el carrito trae estantes enteros: 32 páginas de 32 libros distintos son 32 viajes |
+| coalescing | el carrito trae un libro entero por viaje: páginas seguidas del mismo libro, un viaje; una página de cada uno de 32 libros, 32 viajes |
 | escritura | los informes vuelven al depósito en el mismo carrito |
 
 ¿Por qué funciona mejor? ¿Y dónde falla esta?
