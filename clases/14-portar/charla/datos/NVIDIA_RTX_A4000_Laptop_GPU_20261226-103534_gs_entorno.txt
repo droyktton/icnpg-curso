@@ -1,0 +1,10 @@
+fecha:    2026-12-26T10:35:40-03:00
+host:     laptop
+job:      interactivo
+arch:     native
+g++:      g++ (Ubuntu 11.5.0-1ubuntu1~24.04.3) 11.5.0
+Cuda compilation tools, release 12.3, V12.3.103
+Build cuda_12.3.r12.3/compiler.33492891_0
+cpu:      Intel(R) Xeon(R) W-11855M CPU @ 3.20GHz (12 núcleos disponibles, OMP_NUM_THREADS=12)
+nvidia-smi no disponible (driver actualizado sin reiniciar); modulo cargado: 580.178.04
+alimentacion: enchufada
