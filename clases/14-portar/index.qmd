@@ -146,7 +146,7 @@ for (int it = 1; it <= pasos; it++) {
 
 ## Paso 4: implementación, `float`
 
-La misma versión residente, en `float`: **la mitad de bytes** y FP32 a velocidad completa. En una RTX A4000 Laptop ganó **5.6×**, no 2×: en `double`, con FP64 a 1/64, el esténcil estaba limitado por **el cálculo**; en `float` pasa a estarlo por la memoria. En una GPU con FP64 a 1/2 (A100, H100) la ganancia sería ~2×. **El mismo código no tiene el mismo cuello de botella en todas las GPUs.**
+La misma versión residente, en `float`: **la mitad de bytes** y FP32 a velocidad completa. En una RTX A4000 Laptop ganó **3×** con $N$ grande (5.6× con $N = 512$, donde todo entra en la L2), no 2×: en `double`, con FP64 a 1/64, el esténcil estaba limitado por **el cálculo**; en `float` pasa a estarlo por la memoria. En una GPU con FP64 a 1/2 (A100, H100) la ganancia sería ~2×. **El mismo código no tiene el mismo cuello de botella en todas las GPUs.**
 
 Pero **cambia el resultado**:
 

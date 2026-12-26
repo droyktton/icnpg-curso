@@ -18,7 +18,7 @@ format:
 
 ## Antes de empezar
 
-Esta es una **charla de ejemplo**: la de un proyecto final de 15 minutos, sobre el problema del [encuentro 14](index.html). Las mediciones son reales, de una RTX A4000 Laptop.
+Esta es una **charla de ejemplo**: la de un proyecto final de 15 minutos, sobre el problema del [encuentro 14](index.html). Las mediciones son reales: una RTX A4000 Laptop (enchufada) y su CPU, un Xeon W-11855M con 12 hilos. Los datos están en [`charla/datos/`](https://github.com/droyktton/icnpg-curso/tree/main/clases/14-portar/charla/datos).
 
 Cada slide lleva abajo, en gris, **por qué está ahí**. En su charla no van esos comentarios: sirven para ver qué buscamos.
 
@@ -122,7 +122,7 @@ Antes de tocar la GPU, mejoro la CPU:
 - los bordes periódicos fuera del lazo interno (sin `%`);
 - OpenMP sobre las filas (2 líneas).
 
-**294 → 2081 Mceldas/s** con 12 hilos. La aceleración de la GPU la mido contra **esta** versión.
+**287 → 2288 Mceldas/s** con 12 hilos y $N = 512$. La aceleración de la GPU la mido contra **esta** versión.
 
 [Sin esta slide, cualquier aceleración es sospechosa: puede ser mérito de un serial descuidado.]{.comentario}
 
@@ -169,21 +169,21 @@ for (it = 0; it < pasos; it++) {
 
 ## Resultados
 
-![](charla/versiones.png){height="400px" fig-align="center"}
+![](charla/velocidad.png){height="370px" fig-align="center"}
 
-La GPU ingenua es **más lenta que el serial**. La residente le gana 2.4× a la CPU de 12 hilos; en `float`, 14×.
+Fuera de las cachés ($N \ge 2048$), la residente le gana **17×** a la CPU de 12 hilos, y en `float` **54×**. Con $N = 512$ todo entra en caché, también en la CPU, y la diferencia baja a 2.6× y 15×. La ingenua es más lenta que el serial para todo $N$.
 
-[Un gráfico, con la escala bien elegida (log) y la máquina anotada. Lo que sorprende se dice en voz alta, y se explica en las slides siguientes.]{.comentario}
+[Un barrido en $N$, no un solo tamaño: con uno solo, la conclusión dependería de si los datos entran en caché. Escala log y máquina anotada.]{.comentario}
 
 ## Por qué la versión ingenua pierde
 
 Traducción directa: un kernel por paso, pero $u$ y $v$ viajan a la GPU y vuelven **en cada paso**.
 
 - Por celda y por paso: 32 bytes de ida y 32 de vuelta por el PCIe.
-- 131 Mceldas/s × 64 bytes ≈ **8 GB/s**: es el PCIe de la laptop, no la GPU.
+- 147 Mceldas/s × 64 bytes ≈ **9 GB/s**: es el PCIe de la laptop, no la GPU.
 - El kernel solo es una fracción chica del tiempo.
 
-La versión residente elimina esas copias sin tocar el kernel: gana **38×**.
+La versión residente elimina esas copias sin tocar el kernel: gana **44×**.
 
 [Explicar un número con una cuenta de servilleta, y comprobar que cierra.]{.comentario}
 
@@ -194,10 +194,11 @@ La versión residente elimina esas copias sin tocar el kernel: gana **38×**.
 ![](charla/roofline.png)
 :::
 ::: {.column width="45%"}
-Por celda: ~26 FLOPs y 32 bytes en `double` (16 en `float`).
+26 FLOPs y 32 bytes por celda (16 en `float`):
 
-- **`double`**: en esta GPU el FP64 es 1/64 del FP32, y el codo cae justo en la intensidad del esténcil. Va igual de rápido con $N$ chico (en caché): **limita el cálculo**, al ~50 % del pico nominal (el reloj baja por temperatura).
-- **`float`**: 454 GB/s, **más que el pico** de la memoria. Con $N = 512$ los cuatro campos (4 MB) entran en la L2. Con $N$ grande debería caer a ≲ 384 GB/s.
+- **`double`**: igual de rápido con cualquier $N$, aun en caché. 168 GFLOP/s, el 69 % del pico FP64, y solo 207 GB/s: **limita el cálculo**.
+- **`float`, $N = 4096$**: 331 GB/s, el 94 % del pico: **limita la memoria**.
+- **`float`, $N = 512$**: 536 GB/s, **más que el pico**: los cuatro campos (4 MB) entran en la L2.
 :::
 :::
 
@@ -210,9 +211,9 @@ Por celda: ~26 FLOPs y 32 bytes en `double` (16 en `float`).
 ![](mapa.png){height="420px"}
 :::
 ::: {.column width="50%"}
-Los 64 sistemas en **un solo lanzamiento** (`blockIdx.z` = sistema): $10^{10}$ actualizaciones en segundos.
+Los 64 sistemas en **un solo lanzamiento** (`blockIdx.z` = sistema): $10^{10}$ actualizaciones en **0.54 s**.
 
-Lanzarlos uno por uno deja la GPU medio vacía: $128^2$ celdas no la llenan.
+Uno por uno tarda 1.81 s, **3.4×** más: $128^2$ celdas no llenan la GPU.
 
 El mapa reproduce las regiones de Pearson (1993): manchas para $F$ chico, laberintos en el medio, manchas que se dividen en el borde.
 :::
@@ -220,23 +221,25 @@ El mapa reproduce las regiones de Pearson (1993): manchas para $F$ chico, laberi
 
 [La aceleración sirve para algo: **una pregunta que antes no se podía hacer**.]{.comentario}
 
-## Lo que no salió (todavía)
+## Lo que falta (y lo que aprendí midiendo)
 
-- **Uno por uno vs. todos juntos**: en la laptop da entre 0.6× y 3× según la corrida. La GPU baja el reloj hasta ~300 MHz por potencia y temperatura. Hay que medirlo en el cluster, con varias repeticiones.
-- **`float` con $N$ grande**: falta el barrido hasta $N = 4096$ para ver el techo de la memoria sin la caché.
+- **La CPU con $N$ grande** cae a 386 Mceldas/s: ~12 GB/s, muy por debajo de lo que debería dar su memoria. Todavía no sé por qué (¿afinidad de los hilos? ¿el reloj?). Hasta entenderlo, la aceleración de 17× es una cota superior.
 - **Otra GPU**: en una con FP64 a 1/2 (A100), `double` estaría limitado por la memoria y `float` ganaría solo ~2×.
+- **Con la laptop a batería** las mediciones variaban hasta 3× entre corridas; enchufada, 1–2 %. Ahora la alimentación queda anotada junto con cada medición.
 
 [Decir qué no se sabe, y por qué, suma. Esconderlo resta.]{.comentario}
 
 ## El cuello de botella, versión por versión
 
+Con $N = 4096$, fuera de las cachés:
+
 | Versión | Mceldas/s | Qué la limita |
 |---|---|---|
-| 0 · serial | 294 | el esténcil, en un núcleo |
-| 1 · CPU, 12 hilos | 2 081 | los núcleos y la memoria de la CPU |
-| 2 · GPU ingenua | 131 | las copias por PCIe (~8 GB/s) |
-| 3 · GPU residente | 5 038 | el cálculo en FP64 (1/64 en esta GPU) |
-| 4 · GPU `float` | 28 369 | la memoria (o la L2, con $N = 512$) |
+| 0 · serial | 287 | el esténcil, en un núcleo |
+| 1 · CPU, 12 hilos | 386 | la memoria de la CPU (con $N = 512$, en caché: 2 288) |
+| 2 · GPU ingenua | 147 | las copias por PCIe (~9 GB/s) |
+| 3 · GPU residente | 6 478 | el cálculo en FP64, al 69 % del pico |
+| 4 · GPU `float` | 20 712 | la memoria, al 94 % del pico |
 
 Cada versión ataca el cuello de botella de la anterior y destapa el siguiente. Con la 4, lo que limita es un **techo del hardware**: para ganar más, hay que cambiar el algoritmo.
 
@@ -244,8 +247,8 @@ Cada versión ataca el cuello de botella de la anterior y destapa el siguiente. 
 
 ## Conclusiones
 
-1. La decisión que más pesó fue **dónde viven los datos** (38×), no el kernel.
-2. En `double`, en una GPU de consumo, el esténcil está limitado por el **cálculo**; en `float`, por la memoria.
+1. La decisión que más pesó fue **dónde viven los datos** (44×), no el kernel.
+2. En `double`, en una GPU de consumo, el esténcil está limitado por el **cálculo**; en `float`, por la memoria. Por eso `float` gana 3×, y no 2×.
 3. `float` alcanza para el mapa de fases, verificado por $\langle u \rangle$; no para comparar campos punto a punto.
 
 **Lo próximo**: cambiar el **algoritmo**. Un método semi-implícito (difusión implícita con cuFFT) permitiría pasos ~10× más largos. Eso gana más que optimizar el kernel.
