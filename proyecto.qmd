@@ -7,7 +7,7 @@ El proyecto es la parte central de la evaluación. Es **individual**. Cada estud
 
 La idea es partir de lo conocido: casi todos pensamos en serie. Paralelizar un código propio obliga a preguntarse qué depende de qué, que es el corazón del curso. Además, la versión serial es la referencia para **verificar** que la de GPU da bien.
 
-La receta, con un ejemplo completo medido paso a paso (Gray–Scott, de la versión serial a la GPU), está en el [encuentro 14](clases/14-portar/index.html).
+El [encuentro 14](clases/14-portar/index.html) es **un proyecto modelo resuelto**: Gray–Scott, de la versión serial a la GPU. Muestra el tipo de análisis que esperamos (ver [abajo](#el-proyecto-modelo-grayscott)).
 
 ## Qué se entrega
 
@@ -56,6 +56,30 @@ Se puede usar CUDA C++ o Python (CuPy, Numba). Las bibliotecas (Thrust, CUB, cuB
 - Calentamiento, repeticiones, media y desvío, y el entorno anotado (GPU, driver, versión de CUDA, flags), como en los `barrido.sh` de las clases.
 - Al menos **dos GPUs** distintas del cluster, si el problema lo permite.
 
+## El proyecto modelo: Gray–Scott
+
+El encuentro 14 cumple cada requisito de arriba con un problema chico (reacción–difusión en 2D, ~100 líneas). Úsenlo como guía de **qué** medir y **cómo** contarlo, no como plantilla de código.
+
+| Requisito | Qué hace el ejemplo | Dónde |
+|---|---|---|
+| Perfilar antes de paralelizar | El serial mide por separado actualizar, observar y guardar. Actualizar es el 94 %, así que por Amdahl se gana como mucho ~17×: también hay que mover a la GPU el observable y las fotos. | [`gs_serial.cpp`](https://github.com/droyktton/icnpg-curso/blob/main/clases/14-portar/gs_serial.cpp) |
+| Referencia serial justa | Una versión de CPU razonable: arreglos planos, sin `%` en el lazo interno, OpenMP. Ya es 2× más rápida en un núcleo, y la GPU se compara contra ella. | [`gs_cpu.cpp`](https://github.com/droyktton/icnpg-curso/blob/main/clases/14-portar/gs_cpu.cpp) |
+| Kernel propio y decisiones justificadas | Un hilo por celda, bloques de 32 × 8 para leer filas contiguas; los datos residentes en la GPU; `blockIdx.z` para correr muchos sistemas en un lanzamiento. Cada decisión es un paso medido por separado. | [`gs_gpu_ingenuo.cu`](https://github.com/droyktton/icnpg-curso/blob/main/clases/14-portar/gs_gpu_ingenuo.cu), [`gs_gpu.cu`](https://github.com/droyktton/icnpg-curso/blob/main/clases/14-portar/gs_gpu.cu) |
+| Verificar | Cada versión se compara con el resultado del serial: ~10⁻¹⁴ en `double`. En `float` el patrón diverge punto a punto, y se discute qué tolerancia (o qué comparación estadística) tiene sentido. | todas |
+| Medir en serio | Barrido en $N$, tiempo por partes, aceleración contra el serial y contra la CPU con OpenMP, y el ancho de banda efectivo contra el pico de la memoria. | [`cluster/`](https://github.com/droyktton/icnpg-curso/tree/main/clases/14-portar/cluster) |
+| Resultado con física | El mapa de patrones en el plano $(F, k)$: 64 sistemas a la vez. La GPU no solo va más rápido, permite hacer otra pregunta. | `gs_gpu --barrido` |
+
+**Una charla con esta forma funciona bien:**
+
+1. El problema y por qué cuesta (1 slide).
+2. Dónde se va el tiempo en el serial, y el límite de Amdahl.
+3. Cómo se verifica.
+4. Las versiones en orden. En cada una: qué cambió, cuánto ganó y por qué; con la predicción antes de la medición cuando se pueda.
+5. Contra el techo: qué fracción del ancho de banda o del pico usa la mejor versión, y qué la limita.
+6. Qué permitió hacer la aceleración, y qué harían después (por ejemplo, cambiar el algoritmo).
+
+Lo que más pesa en la evaluación es el **porqué** de cada número: una aceleración de 30× sin explicación vale menos que una de 5× bien entendida.
+
 ## Cronograma
 
 | Encuentro | Qué |
@@ -69,13 +93,15 @@ El cluster solo se accede desde el CAB: planifiquen el tiempo en el instituto pa
 
 ## Evaluación (orientativa)
 
-| Aspecto | Peso |
-|---|---|
-| Corrección y verificación | 20 % |
-| Paralelización: decisiones justificadas, uso de lo visto en el curso | 25 % |
-| Medición: referencia justa, barrido, roofline, Amdahl | 25 % |
-| Carpeta: código claro, README, corre en el cluster con `sbatch` | 15 % |
-| Charla: mediciones, análisis y conclusiones | 15 % |
+| Aspecto | Peso | En el proyecto modelo (Gray–Scott) |
+|---|---|---|
+| Corrección y verificación | 20 % | cada versión contra el serial; tolerancia justificada en `float` |
+| Paralelización: decisiones justificadas, uso de lo visto en el curso | 25 % | un hilo por celda, datos residentes, reducción en la GPU, muchos sistemas por lanzamiento: cada una medida |
+| Medición: referencia justa, barrido, roofline, Amdahl | 25 % | tiempo por partes y Amdahl; CPU con OpenMP; barrido en $N$; GB/s contra el pico |
+| Carpeta: código claro, README, corre en el cluster con `sbatch` | 15 % | `medir.sh`, jobs y `graficar.py` en `cluster/` |
+| Charla: mediciones, análisis y conclusiones | 15 % | el porqué de cada número, y qué permitió hacer la aceleración |
+
+Es decir: evaluamos **el análisis**, no la aceleración. Un problema chico con cada paso medido y explicado vale más que uno grande con un solo número.
 
 La nota final combina el proyecto con la participación en clase (ejercicios e informes de performance). Para aprobar hace falta, además, el 80 % de asistencia.
 
@@ -89,7 +115,7 @@ Lo mejor es un problema propio, de su tesis, de otra materia o de su trabajo. Si
 - **Dinámica molecular** con Lennard-Jones y listas de vecinos por celdas.
 - **N cuerpos** gravitatorio con tiles en memoria compartida.
 - **Ecuación del calor o de ondas** en 2D por diferencias finitas, o por métodos espectrales con cuFFT.
-- **Gray–Scott** u otro sistema de reacción-difusión.
+- **Reacción–difusión** más allá del ejemplo del encuentro 14: Gray–Scott en 3D, FitzHugh–Nagumo (ondas espirales en tejido excitable), Brusselator, o un método semi-implícito con cuFFT.
 - **Caminantes al azar** o Langevin para difusión en un potencial.
 - **Percolación** en redes grandes (etiquetado de clusters).
 - **Autovalores de matrices aleatorias** con cuSOLVER (ley del semicírculo de Wigner).

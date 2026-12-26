@@ -8,7 +8,8 @@
 
     python graficar.py resultados/*.csv            # muestra y guarda medicion.png y mapa.png
 
-Imprime la aceleración de cada versión respecto del serial, en tiempo total.
+Imprime la aceleración de cada versión respecto del serial (en tiempo total), el error
+contra la referencia y el ancho de banda efectivo de la actualización (el techo).
 """
 import sys
 import glob
@@ -63,6 +64,11 @@ for archivo, gpu, d in corridas:
         print((t.rdiv(t["0 serial"], axis=0)).round(1).to_string())
     e = una[una["err"] >= 0].pivot_table(index="log2n", columns="version", values="err")
     print(f"\nmax |u - u_serial|:\n{e.to_string(float_format='%.1e')}")
+    # Contra un techo: por celda y por paso se leen u, v y se escriben u, v nuevas (los
+    # vecinos vienen de la caché): 4 valores, 32 bytes en double y 16 en float.
+    bw = una.assign(GBs=una["mceldas"] * 1e6 * np.where(una["version"].str.contains("float"), 16, 32) / 1e9)
+    print(f"\nAncho de banda efectivo de la actualización (GB/s); comparar con el pico de la memoria:")
+    print(bw.pivot_table(index="log2n", columns="version", values="GBs").round(0).to_string())
     b = d[d["version"].str.startswith("5")]
     if len(b):
         print(f"\nBarrido de (F, k), 64 sistemas:\n{b[['version', 'log2n', 's_total', 'mceldas']].to_string(index=False)}")

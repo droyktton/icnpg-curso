@@ -183,6 +183,8 @@ Hasta acá, el mismo método numérico en todas las versiones. Pero:
 
 ## Para su proyecto
 
+Este encuentro es **el proyecto modelo**: el tipo de análisis que esperamos, requisito por requisito, está en las [pautas](../../proyecto.qmd#el-proyecto-modelo-grayscott).
+
 1. Elegir un código serial **que entiendan** y que tarde lo suficiente como para que valga la pena.
 2. Medirlo por partes; estimar con Amdahl cuánto se puede ganar.
 3. Guardar resultados de referencia, y decidir **qué tolerancia** tiene sentido.
