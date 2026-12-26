@@ -86,6 +86,24 @@ Una posible: **una panadería**.
 
 ¿Dónde deja de funcionar la analogía?
 
+## Segundo intento: una biblioteca
+
+La panadería falla en lo central: **la harina se gasta, los datos no**. Un dato se puede leer mil veces; en eso se basa todo reaprovechamiento.
+
+. . .
+
+| GPU | Sala de lectura |
+|---|---|
+| núcleos, $F_\text{pico}$ | lectores haciendo cuentas |
+| memoria global, $B_\text{pico}$ | el depósito, y el carrito que trae páginas |
+| $I$ | cuentas por cada página que llega |
+| SM y compartida | cada grupo tiene su mesa: lo que está ahí lo leen todos |
+| tiles | pedir el capítulo una vez y dejarlo en la mesa del grupo |
+| coalescing | el carrito trae estantes enteros: 32 páginas de 32 libros distintos son 32 viajes |
+| escritura | los informes vuelven al depósito en el mismo carrito |
+
+¿Por qué funciona mejor? ¿Y dónde falla esta?
+
 ## Matrices en memoria
 
 C y C++ guardan una matriz **por filas** (*row-major*): el elemento $(i, j)$ de una matriz $N \times N$ está en
