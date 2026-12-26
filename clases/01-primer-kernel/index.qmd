@@ -294,7 +294,7 @@ El kernel puede ser **cien veces** más rápido que la CPU... y el programa ente
 
 - Copiar a la GPU **una vez** y hacer **mucho** trabajo allá: los datos viven en la GPU.
 - La memoria **pinned** (`cudaMallocHost`) copia más rápido: la GPU la lee sin pasar por un buffer intermedio.
-- Ley de Amdahl: si una fracción $s$ del programa no se acelera, la ganancia nunca supera $1/s$.
+- Ley de Amdahl: si una fracción $s$ del programa no se acelera, la ganancia nunca supera $1/s$. Las copias son parte de esa $s$. (La desarrollamos en el [encuentro 14](../14-portar/index.html).)
 
 ## Qué mirar
 

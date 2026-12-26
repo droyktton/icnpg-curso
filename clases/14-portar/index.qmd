@@ -74,8 +74,27 @@ $ ./gs_serial 9 2000                      # N = 512, en un núcleo de la máquin
   total         2.548 s
 ```
 
-- **Amdahl**: si solo se acelera "actualizar" (infinitamente), el programa gana como mucho $1 / 0.058 \approx 17\times$. Para ganar más, hay que ocuparse también de observar y guardar.
+- Si solo se acelera "actualizar", ¿cuánto se puede ganar como mucho? (siguiente slide)
 - Deja `final_serial.bin`: **la referencia** contra la que se compara cada versión.
+
+## La ley de Amdahl
+
+::: {.columns}
+::: {.column width="50%"}
+Si una fracción $s$ del tiempo **no se acelera** y el resto se acelera $p$ veces:
+
+$$S(p) = \frac{1}{s + (1 - s)/p} \;\le\; \frac{1}{s}$$
+
+- $s = 5.8\,\%$ (observar y guardar): como mucho $17\times$, aunque el esténcil fuera instantáneo.
+- Las copias CPU–GPU **son parte de $s$**: le pasa a la versión 2.
+- **Gustafson**: si el problema crece con la máquina, los costos fijos (lanzar, sincronizar, arrancar) pesan cada vez menos. Por eso la GPU gana más con $N$ grande.
+:::
+::: {.column width="50%"}
+![](amdahl.png)
+
+Medir $s$ **antes** de paralelizar dice cuánto se puede ganar, y qué atacar además del kernel.
+:::
+:::
 
 ## Paso 1: una CPU razonable
 
