@@ -222,6 +222,8 @@ nvidia-smi                 # GPUs, memoria en uso, procesos
 $$B_\text{pico} = 2 \times f_\text{mem} \times \frac{\text{ancho del bus}}{8}, \qquad
 F_\text{pico} = 2 \times \text{núcleos} \times f_\text{SM}$$
 
+Los dos 2: la memoria DDR transfiere en los dos flancos del reloj, y cada núcleo hace por ciclo una FMA ($a \times b + c$), que cuenta como 2 operaciones.
+
 | GPU | SMs | $B_\text{pico}$ | $F_\text{pico}$ FP32 |
 |---|---|---|---|
 | Tesla T4 (Colab) | 40 | 320 GB/s | 8.1 TFLOP/s |
