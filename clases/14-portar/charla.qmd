@@ -1,0 +1,168 @@
+---
+title: "Patrones de Turing en la GPU"
+subtitle: "Gray–Scott, de la versión serial a 28 000 Mceldas/s"
+author: "Charla de ejemplo para el proyecto final · ICNPG 2027 (borrador)"
+lang: es
+format:
+  revealjs:
+    theme: [default, ../../estilo/icnpg.scss]
+    css: charla/charla.css
+    slide-number: true
+    hash-type: number
+    highlight-style: github
+    footer: "[← ICNPG 2027](../../index.html) · Charla de ejemplo: así esperamos que cuenten su proyecto"
+    transition: none
+    width: 1280
+    height: 720
+---
+
+## Antes de empezar
+
+Esta es una **charla de ejemplo**: la de un proyecto final de 15 minutos, sobre el problema del [encuentro 14](index.html). Las mediciones son reales, de una RTX A4000 Laptop.
+
+Cada slide lleva abajo, en gris, **por qué está ahí**. En su charla no van esos comentarios: sirven para ver qué buscamos.
+
+[Lo que evaluamos está en las [pautas del proyecto](../../proyecto.qmd#el-proyecto-modelo-grayscott). Lo más importante: **el porqué de cada número**.]{.comentario}
+
+## El problema
+
+::: {.columns}
+::: {.column width="52%"}
+Dos sustancias que reaccionan y difunden (Gray–Scott):
+
+$$\partial_t u = D_u \nabla^2 u - u v^2 + F(1-u)$$
+$$\partial_t v = D_v \nabla^2 v + u v^2 - (F+k)\,v$$
+
+Según $(F, k)$ aparecen manchas, laberintos, manchas que se dividen.
+
+**Pregunta**: ¿qué patrón aparece en cada punto del plano $(F, k)$? Son 64 sistemas de $128^2$ celdas, $10^4$ pasos cada uno: $10^{10}$ actualizaciones.
+:::
+::: {.column width="48%"}
+![](evolucion.png)
+:::
+:::
+
+[Una slide: qué se calcula y **por qué cuesta**. La pregunta física justifica el esfuerzo.]{.comentario}
+
+## Dónde se va el tiempo
+
+El serial (C++, `-O3`, un núcleo) mide por separado cada parte:
+
+| Parte | Fracción |
+|---|---|
+| actualizar (el esténcil) | 94 % |
+| observar ($\langle v \rangle$ cada 10 pasos) | 1.5 % |
+| guardar (foto en texto cada 500 pasos) | 4.4 % |
+
+**Amdahl**: acelerando solo el esténcil, se gana como mucho $1/0.058 \approx 17\times$. Así que el observable y las fotos **también** tienen que ir a la GPU, o dejar de hacerse en texto.
+
+[Medir **antes** de paralelizar, y decir qué se concluye de la medición: acá, que no alcanza con un kernel.]{.comentario}
+
+## Cómo verifico
+
+- La versión serial guarda la $u$ final: **es la referencia**.
+- Todas las versiones en `double` coinciden con ella hasta $3 \times 10^{-14}$: el orden de las sumas cambia, la cuenta no.
+- En `float`, el patrón final **diverge punto a punto** (la formación de patrones amplifica las diferencias de redondeo). Comparo entonces una magnitud estadística: después de $2 \times 10^4$ pasos, $\langle u \rangle = 0.57182$ en las dos precisiones.
+
+[La verificación se **diseña**: qué se compara, contra qué, con qué tolerancia, y por qué esa tolerancia.]{.comentario}
+
+## Una referencia justa
+
+Antes de tocar la GPU, mejoro la CPU:
+
+- arreglos planos en lugar de `double**`;
+- los bordes periódicos fuera del lazo interno (sin `%`);
+- OpenMP sobre las filas (2 líneas).
+
+**294 → 2081 Mceldas/s** con 12 hilos. La aceleración de la GPU la mido contra **esta** versión.
+
+[Sin esta slide, cualquier aceleración es sospechosa: puede ser mérito de un serial descuidado.]{.comentario}
+
+## Resultados
+
+![](charla/versiones.png){height="400px" fig-align="center"}
+
+La GPU ingenua es **más lenta que el serial**. La residente le gana 2.4× a la CPU de 12 hilos; en `float`, 14×.
+
+[Un gráfico, con la escala bien elegida (log) y la máquina anotada. Lo que sorprende se dice en voz alta, y se explica en las slides siguientes.]{.comentario}
+
+## Por qué la versión ingenua pierde
+
+Traducción directa: un kernel por paso, pero $u$ y $v$ viajan a la GPU y vuelven **en cada paso**.
+
+- Por celda y por paso: 32 bytes de ida y 32 de vuelta por el PCIe.
+- 131 Mceldas/s × 64 bytes ≈ **8 GB/s**: es el PCIe de la laptop, no la GPU.
+- El kernel solo es una fracción chica del tiempo.
+
+**Arreglo** (versión 3): copiar una vez, reducir en la GPU con `thrust::reduce`, bajar la foto solo cuando hace falta. **El kernel no cambió**, y gana **38×**.
+
+[Explicar un número con una cuenta de servilleta, y comprobar que cierra.]{.comentario}
+
+## Contra el techo
+
+::: {.columns}
+::: {.column width="55%"}
+![](charla/roofline.png)
+:::
+::: {.column width="45%"}
+Por celda: ~26 FLOPs y 32 bytes en `double` (16 en `float`).
+
+- **`double`**: en esta GPU el FP64 es 1/64 del FP32, y el codo cae justo en la intensidad del esténcil. Va igual de rápido con $N$ chico (en caché): **limita el cálculo**, al ~50 % del pico nominal (el reloj baja por temperatura).
+- **`float`**: 454 GB/s, **más que el pico** de la memoria. Con $N = 512$ los cuatro campos (4 MB) entran en la L2. Con $N$ grande debería caer a ≲ 384 GB/s.
+:::
+:::
+
+[Ubicar el kernel en el roofline y explicar **qué lo limita**. Un punto arriba del techo no es un error: es una pista.]{.comentario}
+
+## Lo que esto permite
+
+::: {.columns}
+::: {.column width="50%"}
+![](mapa.png){height="420px"}
+:::
+::: {.column width="50%"}
+Los 64 sistemas en **un solo lanzamiento** (`blockIdx.z` = sistema): $10^{10}$ actualizaciones en segundos.
+
+Lanzarlos uno por uno deja la GPU medio vacía: $128^2$ celdas no la llenan.
+
+El mapa reproduce las regiones de Pearson (1993): manchas para $F$ chico, laberintos en el medio, manchas que se dividen en el borde.
+:::
+:::
+
+[La aceleración sirve para algo: **una pregunta que antes no se podía hacer**.]{.comentario}
+
+## Lo que no salió (todavía)
+
+- **Uno por uno vs. todos juntos**: en la laptop da entre 0.6× y 3× según la corrida. La GPU baja el reloj hasta ~300 MHz por potencia y temperatura. Hay que medirlo en el cluster, con varias repeticiones.
+- **`float` con $N$ grande**: falta el barrido hasta $N = 4096$ para ver el techo de la memoria sin la caché.
+- **Otra GPU**: en una con FP64 a 1/2 (A100), `double` estaría limitado por la memoria y `float` ganaría solo ~2×.
+
+[Decir qué no se sabe, y por qué, suma. Esconderlo resta.]{.comentario}
+
+## Conclusiones
+
+1. La decisión que más pesó fue **dónde viven los datos** (38×), no el kernel.
+2. En `double`, en una GPU de consumo, el esténcil está limitado por el **cálculo**; en `float`, por la memoria.
+3. `float` alcanza para el mapa de fases, verificado por $\langle u \rangle$; no para comparar campos punto a punto.
+
+**Lo próximo**: cambiar el **algoritmo**. Un método semi-implícito (difusión implícita con cuFFT) permitiría pasos ~10× más largos. Eso gana más que optimizar el kernel.
+
+[Conclusiones que se sostienen con lo mostrado, y un siguiente paso que sale del análisis.]{.comentario}
+
+## Cómo reproducirlo {.smaller}
+
+En el cluster, carpeta `~/proyecto/`:
+
+``` bash
+sbatch job_slurm.sh                  # compila, corre las cinco versiones y el barrido de N
+python graficar.py resultados/*.csv  # los gráficos de esta charla
+```
+
+| Archivo | Qué es |
+|---|---|
+| `gs_serial.cpp`, `gs_cpu.cpp` | versión serial (la referencia) y CPU con OpenMP |
+| `gs_gpu_ingenuo.cu`, `gs_gpu.cu` | GPU ingenua; residente, `float` y barrido de $(F, k)$ |
+| `medir.sh`, `job_slurm.sh` | barrido en $N$; CSV con el entorno |
+| `README.md` | cómo compilar, correr y qué esperar |
+
+[La carpeta es la mitad de la entrega: alguien que no estuvo tiene que poder reproducir cada gráfico.]{.comentario}

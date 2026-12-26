@@ -1,0 +1,11 @@
+/* Comentario "por qué está esta slide": gris, chico, abajo. */
+.reveal .comentario {
+  display: block;
+  margin-top: 0.6em;
+  padding-top: 0.3em;
+  border-top: 1px solid #ccc;
+  color: #777;
+  font-size: 0.6em;
+  font-style: italic;
+}
+.reveal .comentario a { color: #555; }

@@ -69,7 +69,7 @@ El encuentro 14 cumple cada requisito de arriba con un problema chico (reacción
 | Medir en serio | Barrido en $N$, tiempo por partes, aceleración contra el serial y contra la CPU con OpenMP, y el ancho de banda efectivo contra el pico de la memoria. | [`cluster/`](https://github.com/droyktton/icnpg-curso/tree/main/clases/14-portar/cluster) |
 | Resultado con física | El mapa de patrones en el plano $(F, k)$: 64 sistemas a la vez. La GPU no solo va más rápido, permite hacer otra pregunta. | `gs_gpu --barrido` |
 
-**Una charla con esta forma funciona bien:**
+**Una charla con esta forma funciona bien** (hay una [charla de ejemplo](clases/14-portar/charla.html) completa sobre Gray–Scott, con un comentario en cada slide sobre por qué está ahí):
 
 1. El problema y por qué cuesta (1 slide).
 2. Dónde se va el tiempo en el serial, y el límite de Amdahl.

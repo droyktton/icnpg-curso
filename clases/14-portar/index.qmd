@@ -123,11 +123,11 @@ for (int it = 1; it <= pasos; it++) {
 - La foto copia $u$ a la CPU **solo cuando hace falta**.
 - Los lanzamientos son asincrónicos: la CPU sigue encolando pasos mientras la GPU calcula. Solo se sincroniza para observar o guardar.
 
-**Predicción**: 32 bytes por celda a ~300 GB/s, ¿cuántas Mceldas/s? (El techo real: el ancho de banda medido en el encuentro 1.)
+**Predicción**: 32 bytes por celda a ~300 GB/s, ¿cuántas Mceldas/s? Pero también hay ~26 FLOPs por celda, en `double`: ¿cuál de los dos techos llega primero en una GPU con FP64 a 1/64 del FP32 (encuentro 12)?
 
 ## Paso 4: implementación, `float`
 
-La misma versión residente, en `float`: **la mitad de bytes** por celda. Como el esténcil está limitado por la memoria, debería ir casi el doble de rápido. (En las GeForce, además, la doble precisión hace la cuenta 32–64 veces más lenta, aunque acá no limita.)
+La misma versión residente, en `float`: **la mitad de bytes** y FP32 a velocidad completa. En una RTX A4000 Laptop ganó **5.6×**, no 2×: en `double`, con FP64 a 1/64, el esténcil estaba limitado por **el cálculo**; en `float` pasa a estarlo por la memoria. En una GPU con FP64 a 1/2 (A100, H100) la ganancia sería ~2×. **El mismo código no tiene el mismo cuello de botella en todas las GPUs.**
 
 Pero **cambia el resultado**:
 
@@ -163,9 +163,9 @@ paso_gs<<<grilla, bloque>>>(u, v, un, vn, N, F, k);            // M sistemas, un
 |---|---|---|
 | 0 serial | 200 | `%`, `double**`, un núcleo |
 | 1 CPU, 4 núcleos | 1 500 | ancho de banda de la CPU, núcleos |
-| 2 GPU ingenua | 200–400 | **el PCIe** |
-| 3 GPU residente | 5 000–10 000 | ancho de banda de la GPU |
-| 4 GPU `float` | 10 000–20 000 | ancho de banda (la mitad de bytes) |
+| 2 GPU ingenua | 100–300 | **el PCIe** |
+| 3 GPU residente | 5 000–10 000 | FP64 en GPUs de consumo; si no, la memoria |
+| 4 GPU `float` | 15 000–30 000 | ancho de banda de la memoria (o la caché, si $N$ es chico) |
 
 - La versión 2 puede ser **más lenta que la CPU**: es el error más común al portar.
 - Entre 2 y 3 no cambió ni una línea del kernel: solo la estrategia. **30×**.
@@ -183,7 +183,7 @@ Hasta acá, el mismo método numérico en todas las versiones. Pero:
 
 ## Para su proyecto
 
-Este encuentro es **el proyecto modelo**: el tipo de análisis que esperamos, requisito por requisito, está en las [pautas](../../proyecto.qmd#el-proyecto-modelo-grayscott).
+Este encuentro es **el proyecto modelo**: el análisis que esperamos, requisito por requisito, está en las [pautas](../../proyecto.qmd#el-proyecto-modelo-grayscott), y así se cuenta: [**charla de ejemplo**](charla.html).
 
 1. Elegir un código serial **que entiendan** y que tarde lo suficiente como para que valga la pena.
 2. Medirlo por partes; estimar con Amdahl cuánto se puede ganar.
