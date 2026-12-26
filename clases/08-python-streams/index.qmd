@@ -294,7 +294,7 @@ hist((8 * n_sms,), (256,), (x, h, np.int32(n)))
 
 ## Ejercicio: el Juego de la Vida
 
-Cada celda de una grilla periódica está viva o muerta; en cada paso, una viva sigue si tiene 2 o 3 vecinas vivas, y una muerta nace si tiene 3.
+Cada celda de una grilla periódica está viva (1) o muerta (0) y tiene 8 vecinas (lados y diagonales). Con $v$ = vecinas vivas, en el paso siguiente la celda está viva si $v = 3$ (nace o sigue), o si ya estaba viva y $v = 2$. En cualquier otro caso, muerta. Todas se actualizan a la vez.
 
 ``` python
 def vida_roll(a):
