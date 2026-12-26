@@ -63,6 +63,8 @@ Hoy la performance viene del **paralelismo**. Un programa serial usa una fracci�
 
 . . .
 
+Un **SM** (*streaming multiprocessor*) es como un procesador completo: tiene sus núcleos, su planificador de hilos, sus registros y su memoria rápida. La GPU es una colección de SMs iguales: una más grande tiene más SMs.
+
 Una RTX 3080 tiene 68 SMs con 128 núcleos cada uno (8704 en total) y admite **más de 100 000 hilos activos** a la vez. ¿Para qué tantos hilos si hay "solo" 8704 núcleos?
 
 ## Esconder la latencia
