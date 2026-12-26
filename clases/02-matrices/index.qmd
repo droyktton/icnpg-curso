@@ -51,9 +51,20 @@ P \le \min\left(F_\text{pico},\; I \times B_\text{pico}\right)$$
 - Con $I$ chica manda la memoria; con $I$ grande, el cómputo.
 - En la T4 el quiebre está en $8141 / 320 \approx 25$ flop/byte.
 
-. . .
+## Dos ejemplos en el roofline
 
-El producto de matrices **podría** tener $I \sim N/6$, enorme. Pero eso depende de **cuántas veces** cada kernel vuelve a leer cada dato de la memoria global.
+::: {.columns}
+::: {.column width="60%"}
+![](figuras/roofline_t4.png)
+:::
+::: {.column width="40%"}
+**Suma de vectores** (encuentro 1): por cada $c_i = a_i + b_i$, 1 operación y 12 bytes (dos leídos, uno escrito). $I = 1/12$: la limita **la memoria**, con cualquier kernel.
+
+**Producto de matrices**: $2N^3$ operaciones sobre $3N^2$ datos. Si cada dato se leyera **una vez**, $I = N/6$ (683 con $N = 4096$): lo limitaría **el cálculo**. Pero el kernel ingenuo relee: 8 bytes por cada FMA, $I = 1/4$.
+:::
+:::
+
+El algoritmo fija la $I$ máxima; **la implementación decide cuánto se aprovecha**. Eso hacen los tiles.
 
 ## Matrices en memoria
 
