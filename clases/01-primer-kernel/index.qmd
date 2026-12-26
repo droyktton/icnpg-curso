@@ -67,6 +67,12 @@ Un **SM** (*streaming multiprocessor*) es como un procesador completo: tiene sus
 
 Una RTX 3080 tiene 68 SMs con 128 núcleos cada uno (8704 en total) y admite **más de 100 000 hilos activos** a la vez. ¿Para qué tantos hilos si hay "solo" 8704 núcleos?
 
+## Adentro de la GPU
+
+![](figuras/gpu_sm.svg){fig-align="center" height="470"}
+
+Cada **bloque** corre en un SM y usa sus registros y su compartida. Cuanto más lejos del núcleo, más grande y más lenta: registros → compartida → L2 → global → PCIe → CPU.
+
 ## Esconder la latencia
 
 Leer de la memoria de la GPU tarda **cientos de ciclos**. Mientras un grupo de hilos espera su dato, el SM ejecuta otro que ya lo tiene.

@@ -147,6 +147,8 @@ Regla: **`threadIdx.x` debe recorrer el índice que es contiguo en memoria.** Es
 | caché L2 | chip | todos | 4–6 MB (más en las nuevas) | ~200 ciclos |
 | global | placa | todos (y la CPU) | 8–80 GB | ~500 ciclos |
 
+Dónde está cada una: slide «Adentro de la GPU» del [encuentro 1](../01-primer-kernel/index.html).
+
 . . .
 
 La memoria compartida es un **caché manejado a mano**: los hilos de un bloque la llenan juntos y la usan muchas veces.
