@@ -44,6 +44,54 @@ Según $(F, k)$ aparecen manchas, laberintos, manchas que se dividen.
 
 [Una slide: qué se calcula y **por qué cuesta**. La pregunta física justifica el esfuerzo.]{.comentario}
 
+## El método: un esténcil
+
+::: {.columns}
+::: {.column width="58%"}
+Grilla de $N \times N$, bordes periódicos, Euler explícito con $\Delta t = \Delta x = 1$. El laplaciano usa la celda y sus **4 vecinas**:
+
+$$\nabla^2 u_{i,j} \approx u_{i-1,j} + u_{i+1,j} + u_{i,j-1} + u_{i,j+1} - 4\,u_{i,j}$$
+
+- La $u$ nueva depende solo de la vieja: dentro de un paso, **todas las celdas son independientes**. Es el paralelismo: un hilo por celda.
+- Entre pasos sí hay dependencia: van en secuencia, con dos copias de cada campo (vieja y nueva) que se intercambian.
+:::
+::: {.column width="42%"}
+<svg viewBox="0 0 200 200" width="300" style="display:block;margin:1em auto">
+<g stroke="#999" fill="none"><path d="M0 40h200M0 80h200M0 120h200M0 160h200M40 0v200M80 0v200M120 0v200M160 0v200"/></g>
+<g fill="#3b6ea8"><rect x="80" y="40" width="40" height="40"/><rect x="80" y="120" width="40" height="40"/><rect x="40" y="80" width="40" height="40"/><rect x="120" y="80" width="40" height="40"/></g>
+<rect x="80" y="80" width="40" height="40" fill="#e67e22"/>
+<text x="100" y="105" font-size="15" text-anchor="middle" fill="#fff">i, j</text>
+</svg>
+:::
+:::
+
+[Explicar el método con lo justo para entender **qué se puede paralelizar y qué no**.]{.comentario}
+
+## El kernel
+
+``` cpp
+template <typename T>                       // un hilo por celda; bloques de 32 x 8
+__global__ void paso_gs(const T* u, const T* v, T* un, T* vn, int N, T F, T k) {
+    int j = blockIdx.x * blockDim.x + threadIdx.x;      // columna: hilos vecinos, celdas contiguas
+    int i = blockIdx.y * blockDim.y + threadIdx.y;      // fila
+    if (i >= N || j >= N) return;
+    int ia = i == 0 ? N - 1 : i - 1, ib = i == N - 1 ? 0 : i + 1;     // vecinas, periódico
+    int jm = j == 0 ? N - 1 : j - 1, jp = j == N - 1 ? 0 : j + 1;
+    int c = i * N + j;
+    T uc = u[c], vc = v[c];
+    T lu = u[ia * N + j] + u[ib * N + j] + u[i * N + jp] + u[i * N + jm] - 4 * uc;
+    T lv = v[ia * N + j] + v[ib * N + j] + v[i * N + jp] + v[i * N + jm] - 4 * vc;
+    T uvv = uc * vc * vc;
+    un[c] = uc + Du * lu - uvv + F * (1 - uc);
+    vn[c] = vc + Dv * lv + uvv - (F + k) * vc;
+}
+```
+
+- Hilos vecinos en `x` leen direcciones contiguas: accesos **coalescidos**.
+- Cada valor se lee hasta 5 veces, pero las vecinas vienen de la caché: a la memoria van **4 valores por celda** (2 leídos, 2 escritos), 32 bytes en `double`. Y **~26 FLOPs**.
+
+[Mostrar **el** fragmento que importa, no todo el código, y de dónde salen los números que se usan después.]{.comentario}
+
 ## Dónde se va el tiempo
 
 El serial (C++, `-O3`, un núcleo) mide por separado cada parte:
