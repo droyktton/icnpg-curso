@@ -296,16 +296,26 @@ hist((8 * n_sms,), (256,), (x, h, np.int32(n)))
 
 Cada celda de una grilla periódica está viva (1) o muerta (0) y tiene 8 vecinas (lados y diagonales). Con $v$ = vecinas vivas, en el paso siguiente la celda está viva si $v = 3$ (nace o sigue), o si ya estaba viva y $v = 2$. En cualquier otro caso, muerta. Todas se actualizan a la vez.
 
+::: {.columns}
+::: {.column width="62%"}
 ``` python
 def vida_roll(a):
     v = sum(cp.roll(cp.roll(a, i, 0), j, 1)
-            for i in (-1, 0, 1) for j in (-1, 0, 1) if (i, j) != (0, 0))
+            for i in (-1, 0, 1) for j in (-1, 0, 1)
+            if (i, j) != (0, 0))
     return ((v == 3) | ((a == 1) & (v == 2))).astype(cp.uint8)
 ```
 
 Corto y claro… y lanza unos **30 kernels** con sus temporarios por paso.
 
 **En el notebook:** escribir el `RawKernel` (un hilo por celda, bordes periódicos), verificar contra `vida_roll` y medir **celdas por segundo**. ¿Cuál es el techo para esta GPU?
+:::
+::: {.column width="38%"}
+![](vida.gif){height="300px" fig-align="center"}
+
+[El cañón de Gosper dispara planeadores. Más: [Wikipedia](https://es.wikipedia.org/wiki/Juego_de_la_vida)]{style="font-size:0.55em"}
+:::
+:::
 
 ## Las bibliotecas de NVIDIA, desde CuPy
 
