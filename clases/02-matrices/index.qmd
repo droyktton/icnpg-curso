@@ -49,6 +49,7 @@ P \le \min\left(F_\text{pico},\; I \times B_\text{pico}\right)$$
 
 - $P$: el rendimiento que logra el kernel, en FLOP/s. No puede superar lo que calculan los núcleos ($F_\text{pico}$) ni lo que la memoria alcanza a alimentar ($I \times B_\text{pico}$).
 - Con $I$ chica manda la memoria; con $I$ grande, el cómputo.
+- Solo cuentan los bytes de la memoria global: lo que sirven las cachés o la memoria compartida, mucho más rápidas, no suma.
 - En la T4 el quiebre está en $8141 / 320 \approx 25$ flop/byte.
 
 ## Dos ejemplos en el roofline
@@ -167,9 +168,12 @@ La memoria compartida es un **caché manejado a mano**: los hilos de un bloque l
 
 ## Tiles
 
-![](figuras/tiles.svg){fig-align="center" height="330"}
+![](figuras/tiles.svg){fig-align="center" height="260"}
 
-Cada bloque calcula un tile de $16 \times 16$ de C. Recorre la franja de A y la de B **de a un tile**: lo copia a compartida y cada hilo lo usa 16 veces. Las lecturas de memoria global bajan **16 veces**... pero las cachés L1/L2 ya le ahorraban mucho a la ingenua: la ganancia medida es bastante menor.
+Cada bloque calcula un tile de $16 \times 16$ de C. Recorre la franja de A y la de B **de a un tile**: lo copia a compartida y cada hilo lo usa 16 veces.
+
+- Las lecturas de memoria global bajan **16 veces**: $I$ sube de $1/4$ a $4$, el punto azul del roofline.
+- Pero las cachés L1/L2 ya le ahorraban mucho a la ingenua: la ganancia medida es bastante menor.
 
 ## El kernel con tiles
 
