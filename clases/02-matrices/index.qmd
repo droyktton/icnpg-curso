@@ -58,7 +58,7 @@ P \le \min\left(F_\text{pico},\; I \times B_\text{pico}\right)$$
 ![](figuras/roofline_t4.png)
 :::
 ::: {.column width="40%"}
-**Suma de vectores** (encuentro 1): por cada $c_i = a_i + b_i$, 1 operación y 12 bytes (dos leídos, uno escrito). $I = 1/12$: la limita **la memoria**, con cualquier kernel.
+**Suma de vectores**: 1 operación cada 12 bytes (leer $a_i$ y $b_i$, escribir $c_i$). $I = 1/12$: la limita **la memoria**, con cualquier kernel.
 
 **Producto de matrices**: $2N^3$ operaciones sobre $3N^2$ datos. Si cada dato se leyera **una vez**, $I = N/6$ (683 con $N = 4096$): lo limitaría **el cálculo**. Pero el kernel ingenuo relee: 8 bytes por cada FMA, $I = 1/4$.
 :::
