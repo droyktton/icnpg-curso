@@ -37,3 +37,7 @@ Contra qué se compara la versión GPU (la serial), con qué tolerancia o con qu
 - GPU(s), CPU y núcleos usados: ver `resultados/*.txt`.
 - Para el N más grande: tiempo serial (1 núcleo y todos), tiempo GPU, aceleración y % del pico de la GPU.
 - Gráficos: `resultados/tiempo_vs_N.png`, `resultados/roofline.png`.
+
+## Uso de IA
+
+Para qué se usó (por ejemplo: primera versión del kernel, script de SLURM, gráficos), qué se aceptó, qué se descartó o corrigió y cómo se detectó (verificación contra la serial, medición, documentación). Si no se usó, decirlo.

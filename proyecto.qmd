@@ -56,6 +56,32 @@ Se puede usar CUDA C++ o Python (CuPy, Numba). Las bibliotecas (Thrust, CUB, cuB
 - Calentamiento, repeticiones, media y desvío, y el entorno anotado (GPU, driver, versión de CUDA, flags), como en los `barrido.sh` de las clases.
 - Al menos **dos GPUs** distintas del cluster, si el problema lo permite.
 
+## La IA en el proyecto
+
+Se puede usar IA (ChatGPT, Claude, Copilot, …). Pero **quien entrega es responsable de cada línea y de cada número**, y en la charla tiene que poder explicarlos. Un modelo de lenguaje puede escribir un kernel; no puede pararse en la charla y explicar por qué rinde lo que rinde.
+
+**Dónde ayuda mucho:**
+
+- el código repetitivo: chequeo de errores, reserva y copia de memoria, lectura de argumentos;
+- los scripts del cluster y los gráficos;
+- entender un error del compilador o de ejecución;
+- una primera traducción de la versión serial;
+- de tutor: "explicame por qué este acceso no es coalescente".
+
+**Dónde falla, y justo en lo que evaluamos:**
+
+- **Números de performance.** Inventa picos de hardware y aceleraciones con total seguridad. Al preparar este curso, el pico de memoria de una GPU dado de memoria resultó un 9 % más alto que el medido. Defensa: medir, y comparar contra el roofline.
+- **Errores sutiles:** condiciones de carrera, un `__syncthreads()` de menos, índices corridos. A veces dan bien con $N$ chico y mal con $N$ grande. Defensa: verificar contra la versión serial, en todo el barrido.
+- **"Optimizaciones" que no ayudan,** como memoria compartida en un kernel que no reusa datos. Defensa: preguntarse qué limita antes de optimizar, y medir el antes y el después.
+- **Funciones de bibliotecas viejas o inventadas.** Defensa: la documentación oficial.
+
+**Qué pedimos:**
+
+1. En el `README.md`, una sección corta **"Uso de IA"**: para qué la usaron, qué aceptaron, qué descartaron y por qué. Usarla no resta; esconderla, sí.
+2. En la charla, una pregunta fija: **¿qué hizo mal la IA, y cómo se dieron cuenta?** Una buena respuesta muestra exactamente lo que el curso quiere enseñar: verificar y medir.
+
+Este mismo material se armó con ayuda de IA, y se validó midiendo en GPUs reales: más de un número cambió en el camino.
+
 ## El proyecto modelo: Gray–Scott
 
 El encuentro 14 cumple cada requisito de arriba con un problema chico (reacción–difusión en 2D, ~100 líneas). Úsenlo como guía de **qué** medir y **cómo** contarlo, no como plantilla de código.
@@ -99,7 +125,7 @@ El cluster solo se accede desde el CAB: planifiquen el tiempo en el instituto pa
 | Paralelización: decisiones justificadas, uso de lo visto en el curso | 25 % | un hilo por celda, datos residentes, reducción en la GPU, muchos sistemas por lanzamiento: cada una medida |
 | Medición: referencia justa, barrido, roofline, Amdahl | 25 % | tiempo por partes y Amdahl; CPU con OpenMP; barrido en $N$; GB/s contra el pico |
 | Carpeta: código claro, README, corre en el cluster con `sbatch` | 15 % | `medir.sh`, jobs y `graficar.py` en `cluster/` |
-| Charla: mediciones, análisis y conclusiones | 15 % | el porqué de cada número, y qué permitió hacer la aceleración |
+| Charla: mediciones, análisis y conclusiones, y uso de IA | 15 % | el porqué de cada número, qué permitió hacer la aceleración, y qué de la IA hubo que corregir |
 
 Es decir: evaluamos **el análisis**, no la aceleración. Un problema chico con cada paso medido y explicado vale más que uno grande con un solo número.
 
