@@ -7,6 +7,11 @@ Curso de programación paralela en GPUs con el modelo de CUDA, orientado a estud
 de física e ingeniería. Cada encuentro tiene sus slides, un notebook de Colab y su código en la carpeta
 [`clases/`](https://github.com/droyktton/icnpg-curso/tree/main/clases).
 
+**Docentes:**
+
+- [Ezequiel Ferrero](https://ezequielferrero.com/) · <ezeferrero@gmail.com>
+- [Alejandro Kolton](https://alejandro-kolton.github.io/) · <alejandro.kolton@ib.edu.ar>
+
 ## Objetivos
 
 El objetivo central del curso es que cada estudiante pueda **llevar a la GPU un código serial**, propio o de su área, y **medir y entender la performance** de las dos versiones: cuánto tarda cada una, por qué, y qué la limita.
