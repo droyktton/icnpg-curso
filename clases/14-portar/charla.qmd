@@ -24,6 +24,32 @@ Cada slide lleva abajo, en gris, **por qué está ahí**. En su charla no van es
 
 [Lo que evaluamos está en las [pautas del proyecto](../../proyecto.qmd#el-proyecto-modelo-grayscott). Lo más importante: **el porqué de cada número**.]{.comentario}
 
+## Patrones de Turing: orden que sale de la nada {.smaller}
+
+::: {.columns}
+::: {.column width="55%"}
+**Turing (1952)**, *The chemical basis of morphogenesis*: dos sustancias que reaccionan y difunden. Sin difusión, la mezcla homogénea es estable; **con** difusión, si una difunde mucho más rápido que la otra, se vuelve inestable y aparece un patrón estacionario con **su propia longitud de onda**. Nadie lo dibuja: sale de la física local.
+
+El ingrediente: **activación local e inhibición de largo alcance**. Un poco más de activador acá produce más activador… y un inhibidor que se escapa rápido y lo frena en los alrededores.
+
+Por qué importa: es el mecanismo mínimo de **ruptura espontánea de simetría** en sistemas fuera del equilibrio, y el mismo para sistemas muy distintos. Predice cosas medibles: la escala del patrón va como $\sqrt{D/\text{tasa de reacción}}$, no como el tamaño del sistema.
+:::
+::: {.column width="45%"}
+Dónde se observa:
+
+- **Piel**: las rayas del pez ángel *Pomacanthus*, que se reacomodan al crecer (Kondo y Asai, *Nature* 1995); el pez cebra (Nakamasu et al., *PNAS* 2009).
+- **Desarrollo**: los dedos de la mano (Raspopovic et al., *Science* 2014); el espaciado de los folículos pilosos (Sick et al., *Science* 2006).
+- **Ecología**: vegetación en manchas y bandas en zonas áridas, el *tiger bush* (Rietkerk et al., *Science* 2004).
+- **Química**: la primera observación experimental, la reacción CIMA (Castets et al., *PRL* 1990).
+
+Gray–Scott es un modelo mínimo de reacción–difusión (Pearson, *Science* 1993). Parte de sus patrones son de Turing (manchas y laberintos estacionarios); otros, como las manchas que se dividen, son estructuras localizadas de otro tipo.
+:::
+:::
+
+Para verlos hacen falta **dominios grandes** (muchas longitudes de onda), **tiempos largos** y **barridos de parámetros**: justo lo que una GPU hace bien.
+
+[Antes de las ecuaciones: por qué alguien querría resolver esto. Contexto con ejemplos concretos y referencias, y el puente hacia por qué hace falta una GPU.]{.comentario}
+
 ## El problema
 
 ::: {.columns}
@@ -175,6 +201,18 @@ Fuera de las cachés ($N \ge 2048$), la residente le gana **17×** a la CPU de 1
 
 [Un barrido en $N$, no un solo tamaño: con uno solo, la conclusión dependería de si los datos entran en caché. Escala log y máquina anotada.]{.comentario}
 
+## ¿Escala como dice la cuenta? {.smaller}
+
+![](charla/gpus_escala.png){height="330px" fig-align="center"}
+
+Cada paso actualiza $N^2$ celdas con el mismo trabajo por celda: el tiempo por paso tiene que crecer como $N^2$. Barrido hasta $N = 16\,384$ ($2.7 \times 10^8$ celdas), con `charla/escalar.sh`:
+
+- **CPU serial**: pendiente 0.99–1.01 en todo el rango, en los tres nodos. Duplicar $N$ multiplica el tiempo por 4: 12.8 → 50.6 → 202 → 808 µs…
+- **GPU, $N$ chico**: ~6 µs por paso **sin importar $N$** hasta $N \approx 256$. Con menos de ~$10^5$ celdas la GPU no se llena (la 3080 Ti tiene lugar para 122 880 hilos a la vez) y lo que se mide es la latencia: lanzar el kernel y la reducción.
+- **GPU, $N$ grande**: pendiente 0.92–1.01 según la GPU; en la 3080 Ti el ×4 por duplicación reaparece (×3.6, ×3.8, ×4.0). Recién ahí tiene sentido hablar de Mceldas/s.
+
+[Comprobar que el código cumple la complejidad esperada es la verificación más barata de que la medición tiene sentido. Y explica por qué la aceleración depende de $N$: con $N$ chico se mide otra cosa.]{.comentario}
+
 ## Por qué la versión ingenua pierde
 
 Traducción directa: un kernel por paso, pero $u$ y $v$ viajan a la GPU y vuelven **en cada paso**.
@@ -310,6 +348,7 @@ python graficar_gpus.py resultados/*_gs.csv   # la comparación entre GPUs
 | `gs_gpu_ingenuo.cu`, `gs_gpu.cu` | GPU ingenua; residente, `float` y barrido de $(F, k)$ |
 | `medir.sh`, `job_slurm.sh`, `job_sge.sh` | barrido en $N$; CSV con el entorno (un CSV por GPU) |
 | `graficar.py`, `graficar_gpus.py` | los gráficos: una GPU, y todas juntas |
+| `escalar.sh`, `graficar_escala.py` | barrido largo en $N$ ($2^5 \dots 2^{14}$): ¿el tiempo crece como $N^2$? |
 | `README.md` | cómo compilar, correr y qué esperar |
 
 [La carpeta es la mitad de la entrega: alguien que no estuvo tiene que poder reproducir cada gráfico.]{.comentario}

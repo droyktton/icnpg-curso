@@ -1,0 +1,5 @@
+fecha: 2027-01-01T23:28:18-03:00  host: node213.cluster  job: 1082552  pasos: 500
+cpu:  Intel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz (OMP_NUM_THREADS=4)
+Build cuda_13.1.r13.1/compiler.37061995_0
+name, driver_version, memory.total [MiB]
+NVIDIA A10, 610.57.04, 23028 MiB

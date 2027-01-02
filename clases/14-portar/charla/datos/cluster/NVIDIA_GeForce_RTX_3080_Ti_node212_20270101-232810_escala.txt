@@ -1,0 +1,5 @@
+fecha: 2027-01-01T23:28:39-03:00  host: node212.cluster  job: 1082551  pasos: 500
+cpu:  Intel(R) Xeon(R) Bronze 3204 CPU @ 1.90GHz (OMP_NUM_THREADS=4)
+Build cuda_13.1.r13.1/compiler.37061995_0
+name, driver_version, memory.total [MiB]
+NVIDIA GeForce RTX 3080 Ti, 610.57.04, 12288 MiB

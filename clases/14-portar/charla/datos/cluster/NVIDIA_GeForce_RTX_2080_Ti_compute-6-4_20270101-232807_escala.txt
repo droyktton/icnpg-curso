@@ -1,0 +1,5 @@
+fecha: 2027-01-01T23:28:46-0300  host: compute-6-4.local  job: 1979251  pasos: 500
+cpu:  Intel(R) Xeon(R) CPU E5-2665 0 @ 2.40GHz (OMP_NUM_THREADS=1)
+Build cuda_12.2.r12.2/compiler.33053471_0
+name, driver_version, memory.total [MiB]
+NVIDIA GeForce RTX 2080 Ti, 550.90.07, 11264 MiB

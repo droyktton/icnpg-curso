@@ -18,6 +18,8 @@ a.out
 **/cluster/*.png
 **/cluster/*.o[0-9]*
 **/cluster/propiedades_*
+clases/14-portar/charla/resultados/
+clases/14-portar/charla/*.o[0-9]*
 clases/03-reduccion/reduccion
 
 # Editores y sistema
