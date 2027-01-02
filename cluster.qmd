@@ -3,7 +3,7 @@ title: "Usar el cluster de GPUs"
 subtitle: "De Colab a una medición en serio"
 ---
 
-Para el primer contacto, ver las slides del [taller del cluster](clases/03-taller-cluster/index.html). Cada clase tiene dos etapas:
+Esta página es un resumen para consultar. Todo está explicado, con ejemplos, en las slides del [taller del cluster](clases/03-taller-cluster/index.html). Cada clase tiene dos etapas:
 
 1. **Explorar en Colab**: el notebook de la clase corre en una T4 sin instalar nada.
 2. **Medir en el cluster**, en los últimos 15–20 minutos de la clase: el mismo código, con un barrido de tamaños, repeticiones y varias GPUs. Los scripts están en la carpeta `cluster/` de cada clase.
@@ -12,7 +12,16 @@ Colab alcanza para entender. Para concluir hace falta el cluster: la GPU es tuya
 
 ## Acceso
 
-Se entra por `ssh` al *frontend*, **solo desde la red del CAB**: no hay acceso desde afuera. El trabajo en el cluster se hace en clase o en el instituto. Los datos de la cuenta y la dirección del frontend los da la cátedra.
+Se entra por `ssh` al *frontend*, **solo desde la red del CAB**: no hay acceso desde afuera. El trabajo en el cluster se hace en clase o en el instituto. La cuenta la da la cátedra.
+
+Hay **dos clusters** mientras dura la migración, con **el mismo `/home`** (un `git clone` sirve para los dos):
+
+| | SLURM (nuevo, usar este) | SGE (Rocks, mientras dure) |
+|---|---|---|
+| frontend | `frontend.fisica.cabib` · `10.73.25.233` | `rocks7frontend.fisica.cabib` · `10.73.25.223` |
+| GPUs | RTX 3080, RTX 3080 Ti, RTX 5070 Ti, A10 | GTX TITAN X, RTX 2070, RTX 2080 Ti |
+| CUDA | `module load cuda` (13.1) | `module load gcc/11.1.0 cuda/12.2.1-gcc-11.1.0-fvljoe5` |
+| Python | conda, entorno `icnpg` | venv, `~/venvs/icnpg-sge` |
 
 ::: {.callout-important}
 **Antes de irse del CAB**: verificar que el job terminó (`squeue -u $USER` vacío) y copiar `resultados/` a la propia máquina. El informe se escribe en casa con esos archivos.
@@ -20,14 +29,17 @@ Se entra por `ssh` al *frontend*, **solo desde la red del CAB**: no hay acceso d
 
 ``` bash
 ssh-keygen -t ed25519                  # una sola vez, en tu máquina
-ssh-copy-id USUARIO@FRONTEND           # o mandar ~/.ssh/id_ed25519.pub a los administradores
+ssh-copy-id USUARIO@10.73.25.233       # o mandar ~/.ssh/id_ed25519.pub a los administradores
 ```
 
-Con un alias en `~/.ssh/config` alcanza con `ssh cluster`:
+Con alias en `~/.ssh/config` alcanza con `ssh cluster` (SLURM) o `ssh rocks` (SGE):
 
 ``` text
 Host cluster
-    HostName FRONTEND
+    HostName 10.73.25.233
+    User USUARIO
+Host rocks
+    HostName 10.73.25.223
     User USUARIO
 ```
 
@@ -42,39 +54,54 @@ En el frontend se edita, se compila y se encolan trabajos. **No se corre nada pe
 ``` bash
 git clone https://github.com/droyktton/icnpg-curso.git
 module avail cuda          # qué versiones de CUDA hay
-module load cuda           # o una versión concreta: module load cuda/12.x
+module load cuda           # SLURM: 13.1
 nvcc --version
 ```
 
-Para Python (CuPy) conviene un entorno propio:
+En Rocks, el `cuda` por defecto es la 11.4 (no conoce `-arch=native`). Los jobs de cada clase cargan lo que corresponde con [`clases/entorno.sh`](https://github.com/droyktton/icnpg-curso/blob/main/clases/entorno.sh); a mano:
 
 ``` bash
-module load miniconda
-conda create -n icnpg python=3.12 numpy matplotlib pandas
-source activate icnpg
-pip install cupy-cuda12x   # la variante que corresponda a la versión de CUDA
+module load gcc/11.1.0 cuda/12.2.1-gcc-11.1.0-fvljoe5
+export LD_LIBRARY_PATH=$CUDA_HOME/lib64:$LD_LIBRARY_PATH     # el módulo no lo hace
+```
+
+Para Python (CuPy, clases 8 a 13) hace falta un entorno propio **en cada cluster**, creado una vez desde el frontend:
+
+``` bash
+# SLURM
+module load miniconda3
+conda create -y -n icnpg -c conda-forge python=3.12 numpy scipy matplotlib pandas
+eval "$(conda shell.bash hook)"      # una vez por sesión (o "conda init" una sola vez)
+conda activate icnpg
+pip install "cupy-cuda12x[ctk]"
+pip install torch --index-url https://download.pytorch.org/whl/cu128    # opcional, para los notebooks 12 y 13
+
+# Rocks (el módulo miniconda de Rocks no anda: venv)
+module load python-3.10.8-gcc-11.1.0
+python3 -m venv ~/venvs/icnpg-sge
+~/venvs/icnpg-sge/bin/pip install --only-binary=:all: numpy pandas matplotlib "cupy-cuda12x[ctk]"
 ```
 
 ## GPUs disponibles
 
-| GPU | Arquitectura | `sm_` | Pico de memoria | Nota |
-|---|---|---|---|---|
-| RTX 3080 Ti | Ampere | 86 | 912 GB/s | |
-| RTX 3080 | Ampere | 86 | 760 GB/s | |
-| RTX 2080 Ti | Turing | 75 | 616 GB/s | misma arquitectura que la T4 de Colab |
-| RTX 2070 | Turing | 75 | 448 GB/s | |
-| GTX 1080 Ti | Pascal | 61 | 484 GB/s | sin soporte en CUDA 13 |
-| GTX TITAN X | Maxwell | 52 | 336 GB/s | sin soporte en CUDA 13 |
-| Tesla K20Xm | Kepler | 35 | 250 GB/s | sin soporte desde CUDA 12 |
-| *Tesla T4 (Colab)* | *Turing* | *75* | *320 GB/s* | |
+| Cluster | Nodo | GPU | Arquitectura | `sm_` | Pico de memoria | FP64 | Nota |
+|---|---|---|---|---|---|---|---|
+| SLURM | `node210` | 4 × RTX 3080 | Ampere | 86 | 760 GB/s | 1/64 | |
+| SLURM | `node212` | 2 × RTX 3080 Ti | Ampere | 86 | 912 GB/s | 1/64 | |
+| SLURM | `node213` | A10 | Ampere | 86 | 600 GB/s | 1/64 | 24 GB |
+| SLURM | `node211` | 3 × RTX 5070 Ti | Blackwell | 120 | 896 GB/s | 1/64 | necesita CUDA ≥ 12.8 |
+| SGE | `compute-6-2` | GTX TITAN X | Maxwell | 52 | 336 GB/s | 1/32 | solo cola `gpushort`; sin soporte en CUDA 13 |
+| SGE | `compute-6-5` | RTX 2070 | Turing | 75 | 448 GB/s | 1/32 | |
+| SGE | `compute-6-4` | RTX 2080 Ti | Turing | 75 | 616 GB/s | 1/32 | misma arquitectura que la T4 de Colab |
+| *Colab* | | *Tesla T4* | *Turing* | *75* | *320 GB/s* | *1/32* | |
 
-Las GeForce hacen doble precisión a 1/32 de la velocidad de simple (Maxwell, Pascal, Turing) o a 1/64 (Ampere); la K20Xm, a 1/3. Si el problema necesita `double`, esa diferencia importa más que la generación de la GPU.
+La columna FP64 es la velocidad de `double` relativa a `float`: si el problema necesita `double`, esa diferencia importa más que la generación de la GPU.
 
-Para ver nodos y cargas: `sinfo -N -o "%N %G"` (SLURM) o `qhost` (SGE).
+Para ver nodos y cargas: `sinfo -N -o "%N %G %t"` (SLURM) o `qhost -F gpu` (SGE).
 
 ## Trabajos en cola
 
-El cluster está migrando de SGE a **SLURM**. Por ahora funcionan los dos; usen SLURM, y SGE solo si hace falta mientras dure la transición. Cada clase trae los dos jobs: `job_slurm.sh` y `job_sge.sh`. Los comandos equivalentes:
+El CAB está migrando de SGE (Rocks) a **SLURM**. Por ahora funcionan los dos; usen SLURM, y SGE para comparar con otras GPUs o si SLURM está lleno. Cada clase trae los dos jobs: `job_slurm.sh` y `job_sge.sh`. Los comandos equivalentes:
 
 | Para… | SLURM | SGE |
 |---|---|---|
@@ -83,11 +110,12 @@ El cluster está migrando de SGE a **SLURM**. Por ahora funcionan los dos; usen 
 | cancelar | `scancel ID` | `qdel ID` |
 | ver uno terminado | `sacct -j ID` | `qacct -j ID` |
 | ver particiones / colas | `sinfo` | `qstat -g c` |
-| sesión interactiva con GPU | `srun --gres=gpu:1 --pty bash` | `qlogin -q gpushort -l gpu=1` (si está habilitado) |
-| elegir nodo | `--nodelist=compute-6-9` | `-l h=compute-6-9` |
+| sesión interactiva con GPU | `srun -p gpu --gres=gpu:1 -t 30 --pty bash` | (no la usamos: encolar en `gpushort`) |
+| elegir nodo | `--nodelist=node211` | `-l h=compute-6-4` |
+| varios núcleos (OpenMP) | `--cpus-per-task=4` | `-pe smp 4` |
 | array de trabajos | `--array=1-10` → `$SLURM_ARRAY_TASK_ID` | `-t 1-10` → `$SGE_TASK_ID` |
 
-Particiones (SLURM) o colas (SGE) de GPU: verificar con `sinfo` o `qstat -g c`, pueden cambiar. En SGE: `gpu` (hasta 24 h) y `gpushort` (hasta 20 min, buena para probar en clase).
+Partición de GPU en SLURM: `gpu` (hasta 12 h). Colas de GPU en SGE: `gpu` (hasta 24 h) y `gpushort` (hasta 20 min, solo la TITAN X). Verificar con `sinfo` o `qstat -g c`: pueden cambiar.
 
 ### Job de GPU, SLURM
 
@@ -100,6 +128,7 @@ Particiones (SLURM) o colas (SGE) de GPU: verificar con `sinfo` o `qstat -g c`, 
 #SBATCH --time=01:00:00
 
 module load cuda
+export CUDA_DEVICE_ORDER=PCI_BUS_ID
 ./mi_programa                            # SLURM ya fija CUDA_VISIBLE_DEVICES
 ```
 
@@ -115,7 +144,8 @@ module load cuda
 #$ -l gpu=1
 #$ -l memoria_a_usar=4G
 
-module load cuda
+module load gcc/11.1.0 cuda/12.2.1-gcc-11.1.0-fvljoe5
+export LD_LIBRARY_PATH=$CUDA_HOME/lib64:$LD_LIBRARY_PATH
 export CUDA_DEVICE_ORDER=PCI_BUS_ID      # misma numeración que nvidia-smi
 export CUDA_VISIBLE_DEVICES=$SGE_GPU     # el programa ve solo su GPU, como dispositivo 0
 ./mi_programa
@@ -141,7 +171,7 @@ Algunas clases (Thrust) miden también la versión en CPU con OpenMP. Esa versi�
 
 ``` bash
 export OMP_NUM_THREADS=${SLURM_CPUS_PER_TASK:-1}    # SLURM: con #SBATCH --cpus-per-task=4
-export OMP_NUM_THREADS=${NSLOTS:-1}                 # SGE: núcleos pedidos con -pe (consultar el nombre)
+export OMP_NUM_THREADS=${NSLOTS:-1}                 # SGE: con #$ -pe smp 4
 ```
 
 Los `job_slurm.sh` y `job_sge.sh` de esas clases ya lo hacen. Anoten el número de hilos en el informe.

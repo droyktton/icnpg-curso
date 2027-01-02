@@ -1,0 +1,10 @@
+fecha:    2027-01-01T22:17:28-0300
+host:     compute-6-5.local
+job:      1979250
+arch:     native
+g++:      g++ (Spack GCC) 11.1.0
+Cuda compilation tools, release 12.2, V12.2.128
+Build cuda_12.2.r12.2/compiler.33053471_0
+cpu:      Intel(R) Xeon(R) CPU E5-2665 0 @ 2.40GHz (1 núcleos disponibles, OMP_NUM_THREADS=1)
+name, driver_version, memory.total [MiB], clocks.max.sm [MHz], clocks.max.memory [MHz], power.limit [W]
+NVIDIA GeForce RTX 2070, 550.90.07, 8192 MiB, 2100 MHz, 7001 MHz, 175.00 W

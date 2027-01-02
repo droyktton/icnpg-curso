@@ -54,7 +54,7 @@ Se puede usar CUDA C++ o Python (CuPy, Numba). Las bibliotecas (Thrust, CUB, cuB
 - **Barrido en el tamaño del problema**: aceleración contra $N$. ¿Desde qué $N$ conviene la GPU?
 - **Contra un techo**: ubiquen el kernel principal en el roofline. ¿Qué fracción del ancho de banda o del pico de cómputo alcanza? "50× más rápido" dice poco si el kernel usa el 5 % de la memoria.
 - Calentamiento, repeticiones, media y desvío, y el entorno anotado (GPU, driver, versión de CUDA, flags), como en los `barrido.sh` de las clases.
-- Al menos **dos GPUs** distintas del cluster, si el problema lo permite.
+- Al menos **dos GPUs** distintas del cluster, si el problema lo permite. La [charla de ejemplo](clases/14-portar/charla.html) muestra qué se gana: el mismo Gray–Scott en siete GPUs de los dos clusters, y qué limita a cada una.
 
 ## La IA en el proyecto
 

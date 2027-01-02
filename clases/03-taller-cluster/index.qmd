@@ -23,7 +23,7 @@ format:
 
 | | Colab | Cluster del CAB |
 |---|---|---|
-| GPU | una T4, compartida, la que toque | varias generaciones (Pascal, Turing, Ampere…) |
+| GPU | una T4, compartida, la que toque | cinco generaciones: Maxwell, Turing, Ampere, Blackwell |
 | La GPU es tuya | no siempre (y la sesión se corta) | sí, mientras dura el job |
 | Duración | hasta que Colab decida | horas, en segundo plano |
 | Para… | **explorar, entender, probar** | **medir en serio, comparar, el proyecto** |
@@ -31,7 +31,41 @@ format:
 - En cada clase: primero el notebook en Colab, y **en los últimos 15–20 minutos**, el mismo código en el cluster con un barrido de tamaños.
 - **Solo desde la red del CAB**: no hay acceso desde afuera. Se lanza en clase, se copian los resultados antes de irse, y el informe se escribe en casa.
 
-Hoy: entrar, correr un primer job, y entender qué hace el `barrido.sh` de cada clase. Guía completa: [Usar el cluster](../../cluster.qmd).
+Hoy: entrar, correr un primer job, y entender qué hace el `barrido.sh` de cada clase. Resumen para consultar después: [Usar el cluster](../../cluster.qmd).
+
+## Dos clusters, un mismo disco {.smaller .scrollable}
+
+El CAB está migrando de un cluster viejo (Rocks, con SGE) a uno nuevo (con SLURM). Por ahora funcionan los dos: **usen SLURM**, y Rocks para comparar con otras GPUs o si SLURM está lleno.
+
+| | **SLURM** (nuevo) | **SGE** (Rocks, mientras dure) |
+|---|---|---|
+| frontend | `frontend.fisica.cabib` · `10.73.25.233` | `rocks7frontend.fisica.cabib` · `10.73.25.223` |
+| sistema | Rocky Linux 9 | CentOS 7 |
+| GPUs | RTX 3080, RTX 3080 Ti, RTX 5070 Ti, A10 | GTX TITAN X, RTX 2070, RTX 2080 Ti |
+| cola de GPU | partición `gpu` (hasta 12 h) | colas `gpu` (24 h) y `gpushort` (20 min) |
+| CUDA | `module load cuda` → 13.1 | `module load gcc/11.1.0 cuda/12.2.1-gcc-11.1.0-fvljoe5` |
+| Python | conda: entorno `icnpg` | venv: `~/venvs/icnpg-sge` |
+| encolar / ver / cancelar | `sbatch` / `squeue` / `scancel` | `qsub` / `qstat` / `qdel` |
+
+- **El `/home` es el mismo** en los dos frontends y en todos los nodos: un solo `git clone` sirve para los dos clusters.
+- Cada clase trae dos jobs: `job_slurm.sh` y `job_sge.sh`. Los dos cargan lo que haga falta con [`clases/entorno.sh`](https://github.com/droyktton/icnpg-curso/blob/main/clases/entorno.sh).
+
+## Las GPUs {.smaller .scrollable}
+
+| Cluster | Nodo | GPU | Arquitectura | `sm_` | Memoria | Pico de memoria | FP64 |
+|---|---|---|---|---|---|---|---|
+| SLURM | `node210` | 4 × RTX 3080 | Ampere | 86 | 10 GB | 760 GB/s | 1/64 |
+| SLURM | `node212` | 2 × RTX 3080 Ti | Ampere | 86 | 12 GB | 912 GB/s | 1/64 |
+| SLURM | `node213` | 1 × A10 | Ampere | 86 | 24 GB | 600 GB/s | 1/64 |
+| SLURM | `node211` | 3 × RTX 5070 Ti | Blackwell | 120 | 16 GB | 896 GB/s | 1/64 |
+| SGE | `compute-6-2` | GTX TITAN X | Maxwell | 52 | 12 GB | 336 GB/s | 1/32 |
+| SGE | `compute-6-5` | RTX 2070 | Turing | 75 | 8 GB | 448 GB/s | 1/32 |
+| SGE | `compute-6-4` | RTX 2080 Ti | Turing | 75 | 11 GB | 616 GB/s | 1/32 |
+| *Colab* | | *Tesla T4* | *Turing* | *75* | *16 GB* | *320 GB/s* | *1/32* |
+
+- La columna FP64 es la velocidad de `double` relativa a `float`: si el problema necesita `double`, eso pesa más que la generación.
+- La **TITAN X** solo está en la cola `gpushort`. `compute-6-3` (2 × RTX 2070) está fuera de servicio: si un job de SGE vuelve a `qw` una y otra vez, agregar `-l "h=compute-6-4|compute-6-5"`. La RTX 5070 Ti necesita CUDA ≥ 12.8 (el 13.1 de SLURM la soporta); la TITAN X no corre con CUDA 13 (Rocks usa 12.2).
+- Para ver el estado actual: `sinfo -N -o "%N %G %t"` (SLURM), `qhost -F gpu` y `qstat -g c` (SGE). Verificado en enero de 2027.
 
 ## El mapa
 
@@ -42,15 +76,15 @@ Hoy: entrar, correr un primer job, y entender qué hace el `barrido.sh` de cada 
   <rect x="10" y="100" width="190" height="90" rx="10" fill="#e8eef7" stroke="#345"/>
   <text x="105" y="138">tu máquina</text><text x="105" y="162" font-size="14">(en la red del CAB)</text>
   <rect x="300" y="100" width="210" height="90" rx="10" fill="#b9e0c6" stroke="#0f3d26" stroke-width="2"/>
-  <text x="405" y="135">frontend</text><text x="405" y="158" font-size="14">editar, compilar,</text><text x="405" y="176" font-size="14">encolar</text>
+  <text x="405" y="135">frontend (SLURM)</text><text x="405" y="158" font-size="14">editar, compilar,</text><text x="405" y="176" font-size="14">encolar</text>
   <rect x="610" y="100" width="170" height="90" rx="10" fill="#f6d6a8" stroke="#a66"/>
   <text x="695" y="140">sistema</text><text x="695" y="163">de colas</text>
   <rect x="880" y="20" width="200" height="70" rx="10" fill="#fff" stroke="#345"/>
-  <text x="980" y="50">nodo · RTX 3080</text><text x="980" y="74" font-size="14">tu job</text>
+  <text x="980" y="50">node210 · RTX 3080</text><text x="980" y="74" font-size="14">tu job</text>
   <rect x="880" y="115" width="200" height="70" rx="10" fill="#fff" stroke="#345"/>
-  <text x="980" y="145">nodo · RTX 2080 Ti</text><text x="980" y="169" font-size="14">el job de otro</text>
+  <text x="980" y="145">node211 · RTX 5070 Ti</text><text x="980" y="169" font-size="14">el job de otro</text>
   <rect x="880" y="210" width="200" height="70" rx="10" fill="#fff" stroke="#345"/>
-  <text x="980" y="240">nodo · GTX 1080 Ti</text><text x="980" y="264" font-size="14">libre</text>
+  <text x="980" y="240">node213 · A10</text><text x="980" y="264" font-size="14">libre</text>
   <line x1="200" y1="145" x2="296" y2="145" stroke="#0f3d26" stroke-width="2" marker-end="url(#f)"/>
   <text x="248" y="133" font-size="14">ssh</text>
   <line x1="510" y1="145" x2="606" y2="145" stroke="#0f3d26" stroke-width="2" marker-end="url(#f)"/>
@@ -58,32 +92,36 @@ Hoy: entrar, correr un primer job, y entender qué hace el `barrido.sh` de cada 
   <line x1="780" y1="130" x2="876" y2="60" stroke="#0f3d26" stroke-width="2" marker-end="url(#f)"/>
   <line x1="780" y1="150" x2="876" y2="150" stroke="#0f3d26" stroke-width="2" marker-end="url(#f)"/>
   <line x1="780" y1="170" x2="876" y2="240" stroke="#0f3d26" stroke-width="2" marker-end="url(#f)"/>
-  <text x="550" y="230" font-size="14" fill="#555">el disco (tu carpeta) es el mismo en el frontend y en los nodos</text>
+  <text x="550" y="230" font-size="14" fill="#555">el disco (tu carpeta) es el mismo en los frontends y en todos los nodos, de los dos clusters</text>
   </g>
 </svg>
 ```
 
 - En el **frontend** no se corre nada pesado: lo usan todos a la vez, y no siempre tiene GPU.
-- El **sistema de colas** (SLURM; SGE mientras dure la migración) decide dónde y cuándo corre cada trabajo, y le da una GPU **exclusiva**.
+- El **sistema de colas** (SLURM; SGE en Rocks, mientras dure la migración) decide dónde y cuándo corre cada trabajo, y le da una GPU **exclusiva**.
 
-## Entrar: ssh
+## Entrar: ssh {.smaller .scrollable}
 
 ``` bash
-ssh USUARIO@FRONTEND                    # la cátedra les da el usuario y la dirección
+ssh USUARIO@10.73.25.233                # SLURM  (frontend.fisica.cabib)
+ssh USUARIO@10.73.25.223                # Rocks / SGE  (rocks7frontend.fisica.cabib)
 ```
 
-Para no escribir la contraseña cada vez, una clave (una sola vez, en su máquina):
+El usuario lo da la cátedra, y es el mismo en los dos. Para no escribir la contraseña cada vez, una clave (una sola vez, en su máquina):
 
 ``` bash
 ssh-keygen -t ed25519                   # Enter a todo: crea ~/.ssh/id_ed25519 y .pub
-ssh-copy-id USUARIO@FRONTEND            # copia la parte pública al cluster
+ssh-copy-id USUARIO@10.73.25.233        # copia la parte pública (el /home es compartido: sirve para los dos)
 ```
 
-Y un alias en `~/.ssh/config`, para escribir solo `ssh cluster`:
+Y dos alias en `~/.ssh/config`, para escribir solo `ssh cluster` o `ssh rocks`:
 
 ``` text
 Host cluster
-    HostName FRONTEND
+    HostName 10.73.25.233
+    User USUARIO
+Host rocks
+    HostName 10.73.25.223
     User USUARIO
 ```
 
@@ -105,25 +143,33 @@ Host cluster
 Y los **módulos**: el software del cluster se activa con `module`.
 
 ``` bash
-module avail             # qué hay
-module load cuda         # nvcc, bibliotecas de CUDA (una versión concreta: module load cuda/12.x)
+module avail             # qué hay            (module avail cuda: solo las de CUDA)
+module load cuda         # SLURM: nvcc y bibliotecas de CUDA 13.1
 module list              # qué tengo cargado
 ```
 
-## El primer job
+En **Rocks**, `module load cuda` carga la 11.4, que no conoce `-arch=native`. Hay que pedir la 12.2, con su gcc, y agregar a mano sus bibliotecas:
+
+``` bash
+module load gcc/11.1.0 cuda/12.2.1-gcc-11.1.0-fvljoe5
+export LD_LIBRARY_PATH=$CUDA_HOME/lib64:$LD_LIBRARY_PATH     # si no: "libcublas.so.12: cannot open"
+```
+
+## El primer job {.smaller .scrollable}
 
 `clases/03-taller-cluster/cluster/job_hola_slurm.sh`:
 
 ``` bash
 #!/bin/bash
 #SBATCH --job-name=hola_gpu          # nombre, para reconocerlo en la cola
-#SBATCH --partition=gpu              # la partición de GPUs (a confirmar con sinfo)
-#SBATCH --gres=gpu:1                 # una GPU
+#SBATCH --partition=gpu              # la partición de GPUs
+#SBATCH --gres=gpu:1                 # una GPU (un modelo: --gres=gpu:rtx5070ti:1)
 #SBATCH --mem=2G                     # memoria de la CPU
 #SBATCH --time=00:05:00              # tiempo máximo: si se pasa, lo matan
 #SBATCH --output=hola_%j.out         # adónde va la salida (%j = número de job)
 
-module load cuda
+module load cuda                         # CUDA 13.1
+export CUDA_DEVICE_ORDER=PCI_BUS_ID      # misma numeración que nvidia-smi
 echo "nodo: $(hostname)   job: $SLURM_JOB_ID   GPU asignada: $CUDA_VISIBLE_DEVICES"
 nvidia-smi --query-gpu=name,memory.total,clocks.max.sm --format=csv
 
@@ -135,7 +181,33 @@ nvcc -arch=native ../../01-primer-kernel/propiedades.cu -o propiedades_$(hostnam
 - Se compila **en el nodo**: `-arch=native` elige la arquitectura de *esa* GPU.
 - SLURM deja visible solo la GPU asignada: el programa la ve como **dispositivo 0**.
 
-## La vida de un job
+## El mismo job en Rocks (SGE) {.smaller .scrollable}
+
+`job_hola_sge.sh`: lo mismo, con otra sintaxis para los pedidos y otros módulos.
+
+``` bash
+#!/bin/bash
+#$ -cwd                              # correr en la carpeta desde donde se encoló
+#$ -j y                              # salida y errores en un solo archivo: hola_gpu.o<job>
+#$ -S /bin/bash
+#$ -N hola_gpu
+#$ -q gpushort                       # cola de 20 min (la TITAN X); la de 24 h es "gpu"
+#$ -l gpu=1                          # una GPU
+#$ -l memoria_a_usar=2G              # memoria de la CPU (compute-6-2 tiene 12 GB: no pedir más)
+
+module load gcc/11.1.0 cuda/12.2.1-gcc-11.1.0-fvljoe5
+export LD_LIBRARY_PATH=$CUDA_HOME/lib64:$LD_LIBRARY_PATH   # el módulo no lo hace
+export CUDA_DEVICE_ORDER=PCI_BUS_ID
+export CUDA_VISIBLE_DEVICES=$SGE_GPU     # SGE informa la GPU; la dejamos como única visible
+...                                      # (el resto, igual que en SLURM)
+```
+
+``` bash
+qsub job_hola_sge.sh                            # -> Your job 1979221 ("hola_gpu") has been submitted
+qsub -q gpu -l h=compute-6-4 job_hola_sge.sh    # en la RTX 2080 Ti, cola de 24 h
+```
+
+## La vida de un job {.smaller .scrollable}
 
 ``` bash
 cd icnpg-curso/clases/03-taller-cluster/cluster
@@ -146,27 +218,78 @@ scancel 4711                         # si hay que matarlo
 sacct -j 4711                        # cómo terminó, cuánto duró
 ```
 
-| Estado (`squeue`) | Qué significa |
-|---|---|
-| `PD` (pending) | esperando: no hay GPU libre, o pidió algo que no existe. La columna *REASON* dice por qué |
-| `R` (running) | corriendo en el nodo que figura en *NODELIST* |
-| `CG` (completing) | terminando |
-| (ya no aparece) | terminó: mirar el `.out` y `sacct` |
+| Estado (`squeue`) | SGE (`qstat`) | Qué significa |
+|---|---|---|
+| `PD` (pending) | `qw` | esperando: no hay GPU libre, o pidió algo que no existe. *REASON* en `squeue`; en SGE, `qstat -j ID` |
+| `R` (running) | `r` | corriendo en el nodo que figura en *NODELIST* (en SGE, en *queue*) |
+| `CG` | | terminando |
+| (ya no aparece) | | terminó: mirar el `.out` y `sacct -j ID` (SGE: `qacct -j ID`) |
 
-Con SGE (mientras dure): `qsub`, `qstat`, `qdel`, `qacct`. La [guía](../../cluster.qmd) tiene la tabla de equivalencias.
+| Para… | SLURM | SGE |
+|---|---|---|
+| encolar / ver mis jobs / cancelar | `sbatch` / `squeue -u $USER` / `scancel ID` | `qsub` / `qstat` / `qdel ID` |
+| elegir nodo | `--nodelist=node211` | `-l h=compute-6-4` |
+| varios núcleos (OpenMP) | `--cpus-per-task=4` → `$SLURM_CPUS_PER_TASK` | `-pe smp 4` → `$NSLOTS` |
+| array de jobs | `--array=1-10` → `$SLURM_ARRAY_TASK_ID` | `-t 1-10` → `$SGE_TASK_ID` |
+| sesión interactiva con GPU | `srun -p gpu --gres=gpu:1 -t 30 --pty bash` | (no la usamos: encolar en `gpushort`) |
 
 ## Manos a la obra
 
-1. Entrar: `ssh cluster` (o `ssh USUARIO@FRONTEND`).
+1. Entrar: `ssh cluster` (o `ssh USUARIO@10.73.25.233`).
 2. Traer el curso: `git clone https://github.com/droyktton/icnpg-curso.git` (las próximas veces, `git pull`).
 3. Encolar el primer job y seguirlo con `squeue` hasta que termine.
 4. Leer `hola_*.out`: ¿qué GPU les tocó? ¿Cuántos SMs, cuánta memoria, qué ancho de banda pico?
-5. Pedir **otro** modelo de GPU: `sinfo -N -o "%N %G"` lista los nodos y sus GPUs; después `sbatch --nodelist=NODO job_hola_slurm.sh`. Comparen con un compañero.
-6. Desde **su** máquina: `scp cluster:icnpg-curso/clases/03-taller-cluster/cluster/hola_*.out .`
+5. Pedir **otro** modelo de GPU: `sinfo -N -o "%N %G"` lista los nodos y sus GPUs; después `sbatch --nodelist=node211 job_hola_slurm.sh` (o `--gres=gpu:a10:1`). Comparen con un compañero.
+6. En Rocks (`ssh rocks`, misma carpeta): `qsub job_hola_sge.sh` y `qstat`. ¿Qué GPU les tocó ahí?
+7. Desde **su** máquina: `scp cluster:icnpg-curso/clases/03-taller-cluster/cluster/hola_* .`
 
 . . .
 
-Lo que vamos a hacer al final de cada clase es esto mismo, con el `job_slurm.sh` de la clase: corre `barrido.sh` y deja los resultados en `cluster/resultados/`.
+Lo que vamos a hacer al final de cada clase es esto mismo, con el `job_slurm.sh` (o `job_sge.sh`) de la clase: corre `barrido.sh` y deja los resultados en `cluster/resultados/`.
+
+## Los jobs de cada clase: `entorno.sh` {.smaller .scrollable}
+
+Los `job_slurm.sh` y `job_sge.sh` de todas las clases empiezan igual:
+
+``` bash
+source ../../entorno.sh           # CUDA del cluster en el que corre
+source ../../entorno.sh python    # CUDA + el Python del curso (clases con CuPy)
+```
+
+[`clases/entorno.sh`](https://github.com/droyktton/icnpg-curso/blob/main/clases/entorno.sh) se da cuenta de en qué cluster está (`$SGE_ROOT`) y hace lo de las slides anteriores:
+
+| | SLURM | SGE (Rocks) |
+|---|---|---|
+| CUDA | `module load cuda` (13.1) | `module load gcc/11.1.0 cuda/12.2.1-…` + `LD_LIBRARY_PATH` |
+| GPU visible | SLURM ya fija `CUDA_VISIBLE_DEVICES` | `CUDA_VISIBLE_DEVICES=$SGE_GPU` |
+| con `python` | `module load miniconda3` + `conda activate icnpg` | `source ~/venvs/icnpg-sge/bin/activate` |
+
+Si un módulo cambia de nombre, se arregla en **un solo archivo**. Todos los jobs de las 14 clases se probaron en las 7 GPUs de los dos clusters (enero de 2027).
+
+## Python en el cluster (una vez por cuenta) {.smaller .scrollable}
+
+Las clases 8 a 13 usan CuPy; la 12 y la 13, también PyTorch en el notebook. Un entorno propio por cluster (el sistema operativo es distinto: uno no sirve en el otro). Se crean **desde el frontend**, que tiene internet:
+
+``` bash
+# SLURM (ssh cluster): conda
+module load miniconda3
+conda create -y -n icnpg -c conda-forge python=3.12 numpy scipy matplotlib pandas
+eval "$(conda shell.bash hook)"      # una vez por sesión (o "conda init" una sola vez)
+conda activate icnpg
+pip install "cupy-cuda12x[ctk]"      # CuPy con sus propias bibliotecas de CUDA
+pip install torch --index-url https://download.pytorch.org/whl/cu128    # opcional (~5 GB)
+```
+
+``` bash
+# Rocks (ssh rocks): venv con el Python 3.10 del cluster (el módulo miniconda de Rocks no anda)
+module load python-3.10.8-gcc-11.1.0
+python3 -m venv ~/venvs/icnpg-sge
+~/venvs/icnpg-sge/bin/pip install --only-binary=:all: numpy pandas matplotlib "cupy-cuda12x[ctk]"
+```
+
+- `[ctk]` trae cuBLAS, cuFFT, NVRTC… como paquetes de `pip`: CuPy no depende del módulo `cuda`.
+- `--only-binary=:all:` en Rocks: CentOS 7 es viejo y `pip` intentaría compilar pandas desde el código fuente.
+- Probar: `python -c "import cupy; print(cupy.arange(10).sum())"` **dentro de un job** (en el frontend no hay GPU).
 
 ## Qué hace `barrido.sh`
 
@@ -184,32 +307,36 @@ python graficar.py resultados/*.csv  # junta las corridas de todas las GPUs (la 
 
 `graficar.py` hace los gráficos del **informe de performance** que se discute en el encuentro siguiente.
 
-## Cuando algo sale mal
+## Cuando algo sale mal {.smaller .scrollable}
 
 | Síntoma | Causa probable |
 |---|---|
 | `Permission denied (publickey)` | la clave no está en el cluster: `ssh-copy-id` otra vez |
-| `nvcc: command not found` | falta `module load cuda` (en el job también) |
+| `nvcc: command not found` | falta `module load cuda` (en el job también): usar `source ../../entorno.sh` |
+| `nvcc fatal: Value 'native' is not defined` | en Rocks se cargó el `cuda` por defecto (11.4): cargar el 12.2 |
+| `error while loading shared libraries: libcublas.so.12` | en Rocks falta `export LD_LIBRARY_PATH=$CUDA_HOME/lib64:$LD_LIBRARY_PATH` |
 | `no kernel image is available for execution on the device` | se compiló para otra GPU: compilar en el nodo con `-arch=native` |
-| `unsupported gpu architecture 'compute_61'` (o 52) | CUDA 13 ya no soporta Maxwell ni Pascal: cargar un CUDA 12 para esas GPUs |
-| el job queda en `PD` para siempre | pidió una partición, un nodo o un tiempo que no hay: mirar *REASON* en `squeue` |
-| el `.out` dice `CANCELLED ... DUE TO TIME LIMIT` | `--time` demasiado corto |
+| `unsupported gpu architecture 'compute_52'` | CUDA 13 ya no soporta Maxwell ni Pascal: la TITAN X, con el CUDA 12.2 de Rocks |
+| el job queda en `PD` / `qw` para siempre | pidió una partición, un nodo, un tiempo o una memoria que no hay: *REASON* en `squeue`, `qstat -j ID` en SGE (p. ej. `memoria_a_usar` > 12G en `compute-6-2`) |
+| el `.out` dice `CANCELLED ... DUE TO TIME LIMIT` | `--time` demasiado corto (en `gpushort`, más de 20 min) |
+| `ModuleNotFoundError: No module named 'cupy'` | falta el entorno de Python (slide anterior) o el job no lo activa |
 | `out of memory` / la medición da raro | ¿hay otro proceso en la GPU? `nvidia-smi` dentro del job |
 
 ## Reglas de convivencia
 
 - En el frontend: **editar, compilar, encolar**. Nada que use la GPU o tarde más de un minuto.
-- Pedir lo que hace falta: **tiempos cortos** (`--time`), una GPU. Un job de 24 h que tarda 5 minutos bloquea la cola para planificar.
+- Pedir lo que hace falta: **tiempos cortos** (`--time`, `-l h_rt`), una GPU. Un job de 24 h que tarda 5 minutos bloquea la cola para planificar.
 - `scancel` lo que no sirve. No dejar sesiones interactivas abiertas (`srun --pty`) con una GPU tomada.
 - La carpeta del cluster **no es un respaldo**: el código, en git; los resultados, copiados a su máquina.
-- **Antes de irse del CAB**: `squeue -u $USER` vacío y `resultados/` copiado.
+- **Antes de irse del CAB**: `squeue -u $USER` (y `qstat`) vacío y `resultados/` copiado.
 
 ## Para llevarse
 
-1. `ssh` al frontend (solo desde el CAB), `module load cuda`, `git pull`.
-2. Todo lo que usa la GPU va por la cola: `sbatch`, `squeue`, `scancel`, `sacct`.
-3. Compilar en el nodo con `-arch=native`; el programa usa el dispositivo 0.
-4. `barrido.sh` = compilar + anotar el entorno + barrer tamaños + CSV.
-5. Copiar los resultados **antes de irse**.
+1. `ssh` al frontend (solo desde el CAB): SLURM en `10.73.25.233`, Rocks en `10.73.25.223`. Mismo `/home`.
+2. Todo lo que usa la GPU va por la cola: `sbatch`, `squeue`, `scancel`, `sacct` (SGE: `qsub`, `qstat`, `qdel`, `qacct`).
+3. Los jobs de las clases cargan CUDA y Python con `source ../../entorno.sh`.
+4. Compilar en el nodo con `-arch=native`; el programa usa el dispositivo 0.
+5. `barrido.sh` = compilar + anotar el entorno + barrer tamaños + CSV.
+6. Copiar los resultados **antes de irse**.
 
 **Ahora**: la reducción en paralelo. Al final del encuentro, su primer barrido de verdad: `sbatch job_slurm.sh` en `clases/03-reduccion/cluster/`.

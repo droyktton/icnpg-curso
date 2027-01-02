@@ -25,6 +25,8 @@ PICO = {
     "NVIDIA RTX A4000 Laptop GPU": 352,   # 256 bits x 11 Gbps (reloj de memoria de nvidia-smi)
     "NVIDIA L4": 300,
     "NVIDIA A100-SXM4-40GB": 1555,
+    "NVIDIA A10": 600,
+    "NVIDIA GeForce RTX 5070 Ti": 896,
 }
 
 archivos = sys.argv[1:] or glob.glob("resultados/*.csv")
@@ -73,7 +75,7 @@ print(f"\nGB/s en el N más grande medido de cada versión:\n{tabla.round(1).to_
 for gpu in gpus:
     if gpu in PICO:
         gpu_solo = tabla[~tabla.index.str.startswith(("CPU", "con copias"))]   # el pico es de la memoria de la GPU
-        print(f"\n% del pico teórico en {gpu}:\n{(100 * gpu_solo[gpu] / PICO[gpu]).map("{:.2g}".format).to_string()}")
+        print(f"\n% del pico teórico en {gpu}:\n{(100 * gpu_solo[gpu] / PICO[gpu]).map('{:.2g}'.format).to_string()}")
 print(f"\nError máximo contra la CPU: {df['err_max'].max():.1e} (la suma de floats es exacta: debería ser 0)")
 if plt.get_backend().lower() != "agg":   # sin pantalla (cluster): solo guardar
     plt.show()

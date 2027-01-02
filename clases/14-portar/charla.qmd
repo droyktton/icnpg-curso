@@ -18,7 +18,7 @@ format:
 
 ## Antes de empezar
 
-Esta es una **charla de ejemplo**: la de un proyecto final de 15 minutos, sobre el problema del [encuentro 14](index.html). Las mediciones son reales: una RTX A4000 Laptop (enchufada) y su CPU, un Xeon W-11855M con 12 hilos. Los datos están en [`charla/datos/`](https://github.com/droyktton/icnpg-curso/tree/main/clases/14-portar/charla/datos).
+Esta es una **charla de ejemplo**: la de un proyecto final de 15 minutos, sobre el problema del [encuentro 14](index.html). Las mediciones son reales: una RTX A4000 Laptop (enchufada) y su CPU, un Xeon W-11855M con 12 hilos, y después **las GPUs de los dos clusters del CAB**, con el mismo `medir.sh`. Los datos están en [`charla/datos/`](https://github.com/droyktton/icnpg-curso/tree/main/clases/14-portar/charla/datos) (los del cluster, en `datos/cluster/`).
 
 Cada slide lleva abajo, en gris, **por qué está ahí**. En su charla no van esos comentarios: sirven para ver qué buscamos.
 
@@ -204,6 +204,44 @@ La versión residente elimina esas copias sin tocar el kernel: gana **44×**.
 
 [Ubicar el kernel en el roofline y explicar **qué lo limita**. Un punto arriba del techo no es un error: es una pista.]{.comentario}
 
+## El mismo código en las GPUs del cluster {.smaller}
+
+![](charla/gpus_velocidad.png){height="250px" fig-align="center"}
+
+`medir.sh` en cada GPU del cluster, sin cambiar una línea (`sbatch job_slurm.sh 8 12 500`, `qsub job_sge.sh 8 12 500`). Con $N = 4096$:
+
+| | TITAN X | RTX 2070 | A10 | RTX 2080 Ti | RTX 3080 | RTX 3080 Ti | *A4000 Laptop* |
+|---|---|---|---|---|---|---|---|
+| `double` (Mceldas/s) | 5 547 | 6 502 | 11 571 | 12 257 | 13 193 | 15 214 | *6 478* |
+| `float` (Mceldas/s) | 8 423 | 24 379 | 29 879 | 33 141 | 42 577 | 50 995 | *20 712* |
+| `float` / `double` | 1.5× | 3.7× | 2.6× | 2.7× | 3.2× | 3.4× | *3.2×* |
+
+[Una sola GPU no alcanza para concluir: ¿el 3× de `float` es del algoritmo o de **esta** GPU? Con varias, se separa lo general de lo particular.]{.comentario}
+
+## ¿Qué limita a cada GPU? {.smaller}
+
+::: {.columns}
+::: {.column width="58%"}
+![](charla/gpus_techo.png)
+:::
+::: {.column width="42%"}
+- **`double`, en todas**: 62–76 % del pico de FP64 y solo 46–64 % del de memoria. En las GeForce el FP64 va a 1/32 (Turing) o 1/64 (Ampere): **limita el cálculo**. La 3080 Ti tiene 2.6× el ancho de banda de la laptop, y en `double` rinde solo 2.3× más.
+- **`float`, Turing y Ampere**: 80–94 % del pico de memoria. **Limita la memoria**, como en la laptop.
+- **La TITAN X** (Maxwell, 2015) es la excepción: `float` al 40 % de la memoria, y gana solo 1.5×. Una pista: Maxwell no guarda las lecturas globales en la L1, y las 4 vecinas vienen de la L2.
+:::
+:::
+
+[La misma cuenta de servilleta (FLOPs y bytes por celda, contra los picos de la hoja de datos) en cada GPU. Cuando una no cierra, se dice, con una hipótesis para probar.]{.comentario}
+
+## Juntar sistemas chicos: depende de la GPU {.smaller}
+
+![](charla/gpus_barrido.png){height="300px" fig-align="center"}
+
+- **Uno por uno tarda ~1.8 s en casi todas**: son $64 \times 10^4$ lanzamientos de $128^2$ celdas, ~2.7 µs cada uno. No lo limita la GPU sino **la latencia de lanzar un kernel**.
+- **Todos juntos** sí escala con la GPU: de 1.28 s (TITAN X) a 0.23 s (3080 Ti). Por eso la ganancia crece con el tamaño de la GPU: 2.4× en la TITAN X, **9×** en la 3080 Ti.
+
+[Un resultado que solo se ve comparando GPUs: la optimización importa más cuanto más grande es la GPU.]{.comentario}
+
 ## Lo que esto permite
 
 ::: {.columns}
@@ -224,7 +262,8 @@ El mapa reproduce las regiones de Pearson (1993): manchas para $F$ chico, laberi
 ## Lo que falta (y lo que aprendí midiendo)
 
 - **La CPU con $N$ grande** cae a 386 Mceldas/s: ~12 GB/s, muy por debajo de lo que debería dar su memoria. Todavía no sé por qué (¿afinidad de los hilos? ¿el reloj?). Hasta entenderlo, la aceleración de 17× es una cota superior.
-- **Otra GPU**: en una con FP64 a 1/2 (A100), `double` estaría limitado por la memoria y `float` ganaría solo ~2×.
+- **Otra GPU**: en las del cluster (FP64 a 1/32 o 1/64) pasa lo mismo que en la laptop. En una con FP64 a 1/2 (A100), `double` estaría limitado por la memoria y `float` ganaría solo ~2×: no la tenemos para probarlo.
+- **La TITAN X**: ¿por qué `float` usa solo el 40 % de su memoria? Para probar la hipótesis de la L1: compilar con `-Xptxas -dlcm=ca` y volver a medir.
 - **Con la laptop a batería** las mediciones variaban hasta 3× entre corridas; enchufada, 1–2 %. Ahora la alimentación queda anotada junto con cada medición.
 
 [Decir qué no se sabe, y por qué, suma. Esconderlo resta.]{.comentario}
@@ -260,15 +299,17 @@ Cada versión ataca el cuello de botella de la anterior y destapa el siguiente. 
 En el cluster, carpeta `~/proyecto/`:
 
 ``` bash
-sbatch job_slurm.sh                  # compila, corre las cinco versiones y el barrido de N
-python graficar.py resultados/*.csv  # los gráficos de esta charla
+sbatch job_slurm.sh 8 12 500        # compila, corre las cinco versiones y el barrido de N
+python graficar.py resultados/*.csv  # tiempo por partes y velocidad, en una GPU
+python graficar_gpus.py resultados/*_gs.csv   # la comparación entre GPUs
 ```
 
 | Archivo | Qué es |
 |---|---|
 | `gs_serial.cpp`, `gs_cpu.cpp` | versión serial (la referencia) y CPU con OpenMP |
 | `gs_gpu_ingenuo.cu`, `gs_gpu.cu` | GPU ingenua; residente, `float` y barrido de $(F, k)$ |
-| `medir.sh`, `job_slurm.sh` | barrido en $N$; CSV con el entorno |
+| `medir.sh`, `job_slurm.sh`, `job_sge.sh` | barrido en $N$; CSV con el entorno (un CSV por GPU) |
+| `graficar.py`, `graficar_gpus.py` | los gráficos: una GPU, y todas juntas |
 | `README.md` | cómo compilar, correr y qué esperar |
 
 [La carpeta es la mitad de la entrega: alguien que no estuvo tiene que poder reproducir cada gráfico.]{.comentario}

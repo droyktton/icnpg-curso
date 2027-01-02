@@ -20,6 +20,10 @@ PICO_FP32 = {
     "NVIDIA GeForce GTX 1080 Ti": 11.3,
     "NVIDIA RTX A4000": 19.2,
     "NVIDIA RTX A4000 Laptop GPU": 15.5,
+    "NVIDIA GeForce RTX 3080 Ti": 34.1,
+    "NVIDIA GeForce GTX TITAN X": 6.6,
+    "NVIDIA A10": 31.2,
+    "NVIDIA GeForce RTX 5070 Ti": 43.9,
 }
 FLOPS_POR_INTERACCION = 20
 

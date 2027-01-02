@@ -15,6 +15,9 @@ a.out
 # Resultados de los barridos (cada uno guarda los suyos)
 **/cluster/resultados/
 **/cluster/barrido.png
+**/cluster/*.png
+**/cluster/*.o[0-9]*
+**/cluster/propiedades_*
 clases/03-reduccion/reduccion
 
 # Editores y sistema
@@ -26,3 +29,6 @@ clases/03-reduccion/reduccion
 /.quarto/
 **/*.quarto_ipynb
 __pycache__/
+
+# Pruebas de la cátedra (pruebas/README.md tiene el resumen)
+pruebas/resultados/

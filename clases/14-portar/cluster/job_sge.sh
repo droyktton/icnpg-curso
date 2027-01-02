@@ -1,26 +1,23 @@
 #!/bin/bash
 # Job para SGE (qsub). Enviar desde clases/14-portar/cluster:
 #     qsub job_sge.sh
-# Para elegir un nodo (y así un modelo de GPU) agregar, por ejemplo:  -l h=compute-6-9
-# Para la versión de CPU con OpenMP conviene pedir varios núcleos con -pe (consultar el
-# nombre del entorno paralelo con qconf -spl); si no, corre con 1 hilo.
+# Para elegir un nodo (y así un modelo de GPU) agregar, por ejemplo:  -l h=compute-6-4
+# La versión de CPU con OpenMP usa los núcleos pedidos con -pe smp (abajo): $NSLOTS hilos.
 #$ -cwd
 #$ -j y
 #$ -S /bin/bash
 #$ -N portar
 #$ -q gpu
 #$ -l gpu=1
+#$ -pe smp 4
 #$ -l memoria_a_usar=4G
 #$ -l h_rt=00:30:00
 
-module load cuda        # versiones disponibles: module avail cuda
+source ../../entorno.sh    # CUDA del cluster: ver clases/entorno.sh
 
-# Que CUDA numere las GPUs igual que nvidia-smi (por bus PCI).
-export CUDA_DEVICE_ORDER=PCI_BUS_ID
 export OMP_NUM_THREADS=${NSLOTS:-1}
 
-# SGE informa la GPU asignada en $SGE_GPU; la hacemos la única visible para el programa.
-export CUDA_VISIBLE_DEVICES=$SGE_GPU
 echo "GPU asignada: $SGE_GPU en $(hostname), $OMP_NUM_THREADS hilos de CPU"
 
-./medir.sh 8 11 500                 # N = 2^8 ... 2^11, 500 pasos, y el barrido de (F, k)
+./medir.sh ${1:-8} ${2:-11} ${3:-500}   # N = 2^8 ... 2^11, 500 pasos, y el barrido de (F, k)
+                                        # (otros: sbatch job_slurm.sh 8 12 500 / qsub job_sge.sh 8 12 500)

@@ -22,6 +22,8 @@ PICO = {
     "NVIDIA RTX A4000 Laptop GPU": 352,   # 256 bits x 11 Gbps (reloj de memoria de nvidia-smi)
     "NVIDIA L4": 300,
     "NVIDIA A100-SXM4-40GB": 1555,
+    "NVIDIA A10": 600,
+    "NVIDIA GeForce RTX 5070 Ti": 896,
 }
 
 archivos = sys.argv[1:] or glob.glob("resultados/*.csv")

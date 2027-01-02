@@ -23,6 +23,10 @@ PICO = {
     "NVIDIA GeForce RTX 3080":     (760, 29.8, 59.5),
     "NVIDIA RTX A4000":            (448, 19.2, 76.7),
     "NVIDIA A100-SXM4-40GB":       (1555, 19.5, 312),
+    "NVIDIA GeForce RTX 2070":     (448, 7.5, 29.9),
+    "NVIDIA GeForce RTX 3080 Ti":  (912, 34.1, 68.2),
+    "NVIDIA A10":                  (600, 31.2, 125),
+    "NVIDIA GeForce RTX 5070 Ti":  (896, 43.9, 87.9),  # FP16 con acumulación FP32: la mitad que con FP16 (GeForce)
 }
 
 archivos = sys.argv[1:] or glob.glob("resultados/*_gemm.csv")

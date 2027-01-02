@@ -1,7 +1,7 @@
 #!/bin/bash
 # Job para SLURM (sbatch). Enviar desde clases/14-portar/cluster:
 #     sbatch job_slurm.sh
-# Para elegir un nodo (y así un modelo de GPU) agregar, por ejemplo:  --nodelist=compute-6-9
+# Para elegir un nodo (y así un modelo de GPU) agregar, por ejemplo:  --nodelist=node211
 #SBATCH --job-name=portar
 #SBATCH --partition=gpu
 #SBATCH --gres=gpu:1
@@ -10,13 +10,11 @@
 #SBATCH --time=00:30:00
 #SBATCH --output=portar_%j.out
 
-module load cuda        # versiones disponibles: module avail cuda
+source ../../entorno.sh    # CUDA del cluster: ver clases/entorno.sh
 
-# Que CUDA numere las GPUs igual que nvidia-smi (por bus PCI).
-export CUDA_DEVICE_ORDER=PCI_BUS_ID
 export OMP_NUM_THREADS=${SLURM_CPUS_PER_TASK:-1}
 
-# SLURM ya fija CUDA_VISIBLE_DEVICES con la GPU asignada.
 echo "GPU asignada: $CUDA_VISIBLE_DEVICES en $(hostname), $OMP_NUM_THREADS hilos de CPU"
 
-./medir.sh 8 11 500                 # N = 2^8 ... 2^11, 500 pasos, y el barrido de (F, k)
+./medir.sh ${1:-8} ${2:-11} ${3:-500}   # N = 2^8 ... 2^11, 500 pasos, y el barrido de (F, k)
+                                        # (otros: sbatch job_slurm.sh 8 12 500 / qsub job_sge.sh 8 12 500)

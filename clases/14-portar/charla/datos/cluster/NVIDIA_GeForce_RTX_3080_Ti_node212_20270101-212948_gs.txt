@@ -1,0 +1,10 @@
+fecha:    2027-01-01T21:30:29-03:00
+host:     node212.cluster
+job:      1082514
+arch:     native
+g++:      g++ (GCC) 11.5.0 20240719 (Red Hat 11.5.0-14)
+Cuda compilation tools, release 13.1, V13.1.115
+Build cuda_13.1.r13.1/compiler.37061995_0
+cpu:      Intel(R) Xeon(R) Bronze 3204 CPU @ 1.90GHz (4 núcleos disponibles, OMP_NUM_THREADS=4)
+name, driver_version, memory.total [MiB], clocks.max.sm [MHz], clocks.max.memory [MHz], power.limit [W]
+NVIDIA GeForce RTX 3080 Ti, 610.57.04, 12288 MiB, 2145 MHz, 9501 MHz, 350.00 W

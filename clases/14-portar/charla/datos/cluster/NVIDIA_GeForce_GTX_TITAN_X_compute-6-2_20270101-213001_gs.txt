@@ -1,0 +1,10 @@
+fecha:    2027-01-01T21:30:22-0300
+host:     compute-6-2.local
+job:      1979247
+arch:     native
+g++:      g++ (Spack GCC) 11.1.0
+Cuda compilation tools, release 12.2, V12.2.128
+Build cuda_12.2.r12.2/compiler.33053471_0
+cpu:      AMD Phenom(tm) II X4 955 Processor (4 núcleos disponibles, OMP_NUM_THREADS=4)
+name, driver_version, memory.total [MiB], clocks.max.sm [MHz], clocks.max.memory [MHz], power.limit [W]
+NVIDIA GeForce GTX TITAN X, 550.90.07, 12288 MiB, 1392 MHz, 3505 MHz, 250.00 W

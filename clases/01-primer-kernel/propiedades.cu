@@ -22,6 +22,8 @@
 
 // Núcleos FP32 por SM según la capacidad de cómputo (de la CUDA C++ Programming Guide).
 int nucleos_por_sm(int major, int minor) {
+    if (major == 3) return 192;                       // Kepler (K20Xm)
+    if (major == 5) return 128;                       // Maxwell (GTX TITAN X)
     if (major == 6) return (minor == 0) ? 64 : 128;   // Pascal: P100 64, GTX 10xx 128
     if (major == 7) return 64;                        // Volta, Turing
     if (major == 8) return (minor == 0) ? 64 : 128;   // Ampere: A100 64, RTX 30xx 128; Ada 8.9: 128

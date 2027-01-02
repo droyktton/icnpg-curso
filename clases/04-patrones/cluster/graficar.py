@@ -25,6 +25,8 @@ PICO = {
     "NVIDIA RTX A4000 Laptop GPU": 352,
     "NVIDIA L4": 300,
     "NVIDIA A100-SXM4-40GB": 1555,
+    "NVIDIA A10": 600,
+    "NVIDIA GeForce RTX 5070 Ti": 896,
 }
 PATRONES = [("hist", "Histograma (4N bytes)"), ("scan", "Scan (8N bytes)"),
             ("compactar", "Compactación (4N + 4M bytes)")]

@@ -1,0 +1,10 @@
+fecha:    2027-01-01T21:44:57-0300
+host:     compute-6-4.local
+job:      1979245
+arch:     native
+g++:      g++ (Spack GCC) 11.1.0
+Cuda compilation tools, release 12.2, V12.2.128
+Build cuda_12.2.r12.2/compiler.33053471_0
+cpu:      Intel(R) Xeon(R) CPU E5-2665 0 @ 2.40GHz (4 núcleos disponibles, OMP_NUM_THREADS=4)
+name, driver_version, memory.total [MiB], clocks.max.sm [MHz], clocks.max.memory [MHz], power.limit [W]
+NVIDIA GeForce RTX 2080 Ti, 550.90.07, 11264 MiB, 2160 MHz, 7000 MHz, 260.00 W

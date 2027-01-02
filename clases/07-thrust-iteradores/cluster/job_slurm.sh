@@ -1,7 +1,7 @@
 #!/bin/bash
 # Job para SLURM (sbatch). Enviar desde clases/07-thrust-iteradores/cluster:
 #     sbatch job_slurm.sh
-# Para elegir un nodo (y así un modelo de GPU) agregar, por ejemplo:  --nodelist=compute-6-9
+# Para elegir un nodo (y así un modelo de GPU) agregar, por ejemplo:  --nodelist=node211
 #SBATCH --job-name=sir
 #SBATCH --partition=gpu
 #SBATCH --gres=gpu:1
@@ -10,12 +10,7 @@
 #SBATCH --time=01:00:00
 #SBATCH --output=sir_%j.out
 
-module load cuda        # versiones disponibles: module avail cuda
-
-# Que CUDA numere las GPUs igual que nvidia-smi (por bus PCI).
-export CUDA_DEVICE_ORDER=PCI_BUS_ID
-
-# SLURM ya fija CUDA_VISIBLE_DEVICES con la GPU asignada.
+source ../../entorno.sh    # CUDA del cluster: ver clases/entorno.sh
 
 # La versión CPU usa OpenMP: tantos hilos como núcleos pedidos con --cpus-per-task.
 export OMP_NUM_THREADS=${SLURM_CPUS_PER_TASK:-1}

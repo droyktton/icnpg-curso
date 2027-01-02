@@ -1,7 +1,7 @@
 #!/bin/bash
 # Job para SGE (qsub). Enviar desde clases/05-aleatorios/cluster:
 #     qsub job_sge.sh
-# Para elegir un nodo (y así un modelo de GPU) agregar, por ejemplo:  -l h=compute-6-9
+# Para elegir un nodo (y así un modelo de GPU) agregar, por ejemplo:  -l h=compute-6-4
 #$ -cwd
 #$ -j y
 #$ -S /bin/bash
@@ -11,13 +11,8 @@
 #$ -l memoria_a_usar=4G
 #$ -l h_rt=01:00:00
 
-module load cuda        # versiones disponibles: module avail cuda
+source ../../entorno.sh    # CUDA del cluster: ver clases/entorno.sh
 
-# Que CUDA numere las GPUs igual que nvidia-smi (por bus PCI).
-export CUDA_DEVICE_ORDER=PCI_BUS_ID
-
-# SGE informa la GPU asignada en $SGE_GPU; la hacemos la única visible para el programa.
-export CUDA_VISIBLE_DEVICES=$SGE_GPU
 echo "GPU asignada: $SGE_GPU en $(hostname)"
 
 ./barrido.sh 14 28                  # pi: N = 2^14 ... 2^28 puntos

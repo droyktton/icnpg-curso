@@ -237,10 +237,21 @@ python graficar.py resultados/*.csv
 
 **Solo desde el CAB** (no hay acceso desde afuera): lancen el job **en los últimos 15–20 minutos de la clase** y, antes de irse, copien `resultados/` a su máquina con `scp`.
 
-- `medir.sh` corre las cinco versiones con $N = 2^8 \dots 2^{11}$ y el barrido de $(F, k)$.
+- `medir.sh` corre las cinco versiones con $N = 2^8 \dots 2^{11}$ y el barrido de $(F, k)$. Otros tamaños: `sbatch job_slurm.sh 8 12 500`.
 - `graficar.py`: en qué se va el tiempo de cada versión, Mceldas/s vs $N$, la aceleración respecto del serial, el error contra la referencia y el mapa de patrones.
 
-Detalles: [guía del cluster](../../cluster.qmd) y [plantilla del informe](https://github.com/droyktton/icnpg-curso/blob/main/plantillas/informe_performance.md).
+Detalles: [taller del cluster](../03-taller-cluster/index.html), [guía del cluster](../../cluster.qmd) y [plantilla del informe](https://github.com/droyktton/icnpg-curso/blob/main/plantillas/informe_performance.md).
+
+## Lo que esperamos ver: el mismo código en varias GPUs {.smaller}
+
+![](charla/gpus_velocidad.png){height="300px" fig-align="center"}
+
+Así se ve `medir.sh` corrido en las GPUs de los dos clusters (datos reales, enero de 2027). Con varias GPUs se separa lo general de lo particular:
+
+- En `double`, **todas** están limitadas por el FP64 (62–76 % del pico); en `float`, las Turing y Ampere por la memoria (80–94 %).
+- La excepción (la TITAN X, `float` solo 1.5× más rápido) es una pregunta para el informe, no un error a esconder.
+
+El análisis completo, GPU por GPU: [charla de ejemplo](charla.html) (slides "El mismo código en las GPUs del cluster" y siguientes). Para sus mediciones: `python charla/graficar_gpus.py cluster/resultados/*_gs.csv`.
 
 ## Para llevarse
 
