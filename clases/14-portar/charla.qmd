@@ -24,31 +24,15 @@ Cada slide lleva abajo, en gris, **por qué está ahí**. En su charla no van es
 
 [Lo que evaluamos está en las [pautas del proyecto](../../proyecto.qmd#el-proyecto-modelo-grayscott). Lo más importante: **el porqué de cada número**.]{.comentario}
 
-## Patrones de Turing: orden que sale de la nada {.smaller}
+## Patrones de Turing: orden que sale de la nada
 
-::: {.columns}
-::: {.column width="55%"}
-**Turing (1952)**, *The chemical basis of morphogenesis*: dos sustancias que reaccionan y difunden. Sin difusión, la mezcla homogénea es estable; **con** difusión, si una difunde mucho más rápido que la otra, se vuelve inestable y aparece un patrón estacionario con **su propia longitud de onda**. Nadie lo dibuja: sale de la física local.
+**Turing (1952)**: dos sustancias que reaccionan y difunden a velocidades distintas pueden volver inestable una mezcla homogénea. Aparece solo un patrón con **su propia longitud de onda**: activación local, inhibición de largo alcance.
 
-El ingrediente: **activación local e inhibición de largo alcance**. Un poco más de activador acá produce más activador… y un inhibidor que se escapa rápido y lo frena en los alrededores.
+Es uno de los mecanismos básicos de **autoorganización**: el mismo explica manchas y rayas en la piel de animales, estructuras del desarrollo embrionario, vegetación en zonas áridas y patrones en reacciones químicas.
 
-Por qué importa: es el mecanismo mínimo de **ruptura espontánea de simetría** en sistemas fuera del equilibrio, y el mismo para sistemas muy distintos. Predice cosas medibles: la escala del patrón va como $\sqrt{D/\text{tasa de reacción}}$, no como el tamaño del sistema.
-:::
-::: {.column width="45%"}
-Dónde se observa:
+Para verlos hacen falta dominios grandes, tiempos largos y barridos de parámetros: justo lo que una GPU hace bien.
 
-- **Piel**: las rayas del pez ángel *Pomacanthus*, que se reacomodan al crecer (Kondo y Asai, *Nature* 1995); el pez cebra (Nakamasu et al., *PNAS* 2009).
-- **Desarrollo**: los dedos de la mano (Raspopovic et al., *Science* 2014); el espaciado de los folículos pilosos (Sick et al., *Science* 2006).
-- **Ecología**: vegetación en manchas y bandas en zonas áridas, el *tiger bush* (Rietkerk et al., *Science* 2004).
-- **Química**: la primera observación experimental, la reacción CIMA (Castets et al., *PRL* 1990).
-
-Gray–Scott es un modelo mínimo de reacción–difusión (Pearson, *Science* 1993). Parte de sus patrones son de Turing (manchas y laberintos estacionarios); otros, como las manchas que se dividen, son estructuras localizadas de otro tipo.
-:::
-:::
-
-Para verlos hacen falta **dominios grandes** (muchas longitudes de onda), **tiempos largos** y **barridos de parámetros**: justo lo que una GPU hace bien.
-
-[Antes de las ecuaciones: por qué alguien querría resolver esto. Contexto con ejemplos concretos y referencias, y el puente hacia por qué hace falta una GPU.]{.comentario}
+[Antes de las ecuaciones, una slide corta: por qué alguien querría resolver esto.]{.comentario}
 
 ## El problema
 
