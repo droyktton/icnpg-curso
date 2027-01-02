@@ -191,9 +191,10 @@ Fuera de las cachés ($N \ge 2048$), la residente le gana **17×** a la CPU de 1
 
 Cada paso actualiza $N^2$ celdas con el mismo trabajo por celda: el tiempo por paso tiene que crecer como $N^2$. Barrido hasta $N = 16\,384$ ($2.7 \times 10^8$ celdas), con `charla/escalar.sh`:
 
-- **CPU serial**: pendiente 0.99–1.01 en todo el rango, en los tres nodos. Duplicar $N$ multiplica el tiempo por 4: 12.8 → 50.6 → 202 → 808 µs…
-- **GPU, $N$ chico**: ~6 µs por paso **sin importar $N$** hasta $N \approx 256$. Con menos de ~$10^5$ celdas la GPU no se llena (la 3080 Ti tiene lugar para 122 880 hilos a la vez) y lo que se mide es la latencia: lanzar el kernel y la reducción.
+- **CPU serial**: pendiente 0.99–1.01 en todo el rango, en los cuatro nodos. Duplicar $N$ multiplica el tiempo por 4: 12.8 → 50.6 → 202 → 808 µs…
+- **GPU, $N$ chico**: ~6–7 µs por paso **sin importar $N$** hasta $N \approx 256$. Con menos de ~$10^5$ celdas la GPU no se llena (la 3080 Ti tiene lugar para 122 880 hilos a la vez) y lo que se mide es la latencia: lanzar el kernel y la reducción.
 - **GPU, $N$ grande**: pendiente 0.92–1.01 según la GPU; en la 3080 Ti el ×4 por duplicación reaparece (×3.6, ×3.8, ×4.0). Recién ahí tiene sentido hablar de Mceldas/s.
+- **La excepción**: la 5070 Ti en `float`, pendiente 1.15. De $N = 1024$ a $2048$ el tiempo crece ×7, no ×4: los datos dejan de entrar en la caché (hipótesis: la L2). Desde $N = 4096$, ×4.0 otra vez.
 
 [Comprobar que el código cumple la complejidad esperada es la verificación más barata de que la medición tiene sentido. Y explica por qué la aceleración depende de $N$: con $N$ chico se mide otra cosa.]{.comentario}
 

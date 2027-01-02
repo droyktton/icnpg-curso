@@ -1,0 +1,5 @@
+fecha: 2027-01-02T09:20:06-03:00  host: node211.cluster  job: 1082555  pasos: 500
+cpu:  Intel(R) Xeon(R) Bronze 3204 CPU @ 1.90GHz (OMP_NUM_THREADS=4)
+Build cuda_13.1.r13.1/compiler.37061995_0
+name, driver_version, memory.total [MiB]
+NVIDIA GeForce RTX 5070 Ti, 610.43.02, 16303 MiB
