@@ -36,7 +36,7 @@ Necesita los entornos de Python del curso (ver las slides del
 | SLURM | RTX 3080 Ti (sm_86) | node212 | 58/58 | las 14 clases (01 a 14) |
 | SLURM | A10 (sm_86) | node213 | 58/58 | notebooks: 14/14 |
 | SLURM | RTX 3080 (sm_86) | node210 | 58/58 | 14 (Gray–Scott) |
-| SLURM | RTX 5070 Ti (sm_120) | node211 | pendiente | |
+| SLURM | RTX 5070 Ti (sm_120) | node211 | 58/58 | 14 (Gray–Scott); notebooks: 14/14 |
 
 Problemas del cluster encontrados (para los administradores):
 

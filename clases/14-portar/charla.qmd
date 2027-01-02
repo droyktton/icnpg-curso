@@ -232,11 +232,11 @@ La versión residente elimina esas copias sin tocar el kernel: gana **44×**.
 
 `medir.sh` en cada GPU del cluster, sin cambiar una línea (`sbatch job_slurm.sh 8 12 500`, `qsub job_sge.sh 8 12 500`). Con $N = 4096$:
 
-| | TITAN X | RTX 2070 | A10 | RTX 2080 Ti | RTX 3080 | RTX 3080 Ti | *A4000 Laptop* |
-|---|---|---|---|---|---|---|---|
-| `double` (Mceldas/s) | 5 547 | 6 502 | 11 571 | 12 257 | 13 193 | 15 214 | *6 478* |
-| `float` (Mceldas/s) | 8 423 | 24 379 | 29 879 | 33 141 | 42 577 | 50 995 | *20 712* |
-| `float` / `double` | 1.5× | 3.7× | 2.6× | 2.7× | 3.2× | 3.4× | *3.2×* |
+| | TITAN X | RTX 2070 | A10 | RTX 2080 Ti | RTX 3080 | RTX 3080 Ti | RTX 5070 Ti | *A4000 Laptop* |
+|---|---|---|---|---|---|---|---|---|
+| `double` (Mceldas/s) | 5 547 | 6 502 | 11 571 | 12 257 | 13 193 | 15 214 | 19 179 | *6 478* |
+| `float` (Mceldas/s) | 8 423 | 24 379 | 29 879 | 33 141 | 42 577 | 50 995 | 47 340 | *20 712* |
+| `float` / `double` | 1.5× | 3.7× | 2.6× | 2.7× | 3.2× | 3.4× | 2.5× | *3.2×* |
 
 [Una sola GPU no alcanza para concluir: ¿el 3× de `float` es del algoritmo o de **esta** GPU? Con varias, se separa lo general de lo particular.]{.comentario}
 
@@ -247,8 +247,8 @@ La versión residente elimina esas copias sin tocar el kernel: gana **44×**.
 ![](charla/gpus_techo.png)
 :::
 ::: {.column width="42%"}
-- **`double`, en todas**: 62–76 % del pico de FP64 y solo 46–64 % del de memoria. En las GeForce el FP64 va a 1/32 (Turing) o 1/64 (Ampere): **limita el cálculo**. La 3080 Ti tiene 2.6× el ancho de banda de la laptop, y en `double` rinde solo 2.3× más.
-- **`float`, Turing y Ampere**: 80–94 % del pico de memoria. **Limita la memoria**, como en la laptop.
+- **`double`, en todas**: 62–76 % del pico de FP64 y solo 46–68 % del de memoria. En estas GPUs el FP64 va a 1/32 (Maxwell, Turing) o 1/64 (Ampere, Blackwell): **limita el cálculo**. La 3080 Ti tiene 2.6× el ancho de banda de la laptop, y en `double` rinde solo 2.3× más. La 5070 Ti, con más FP64, es la más rápida.
+- **`float`, de Turing a Blackwell**: 80–94 % del pico de memoria. **Limita la memoria**, como en la laptop.
 - **La TITAN X** (Maxwell, 2015) es la excepción: `float` al 40 % de la memoria, y gana solo 1.5×. Una pista: Maxwell no guarda las lecturas globales en la L1, y las 4 vecinas vienen de la L2.
 :::
 :::
@@ -259,8 +259,9 @@ La versión residente elimina esas copias sin tocar el kernel: gana **44×**.
 
 ![](charla/gpus_barrido.png){height="300px" fig-align="center"}
 
-- **Uno por uno tarda ~1.8 s en casi todas**: son $64 \times 10^4$ lanzamientos de $128^2$ celdas, ~2.7 µs cada uno. No lo limita la GPU sino **la latencia de lanzar un kernel**.
-- **Todos juntos** sí escala con la GPU: de 1.28 s (TITAN X) a 0.23 s (3080 Ti). Por eso la ganancia crece con el tamaño de la GPU: 2.4× en la TITAN X, **9×** en la 3080 Ti.
+- **Uno por uno tarda ~2 s en casi todas** (1.7–2.3 s): son $64 \times 10^4$ lanzamientos de $128^2$ celdas, ~3 µs cada uno. No lo limita la GPU sino **la latencia de lanzar un kernel**.
+- **Todos juntos** sí escala con la GPU: de 1.28 s (TITAN X) a 0.23 s (3080 Ti) y 0.085 s (5070 Ti). Por eso la ganancia va de 2.4× en la TITAN X a 9× en la 3080 Ti y **27×** en la 5070 Ti.
+- **La 5070 Ti** necesitaría ~2000 GB/s, más del doble del pico de su memoria (896). Hipótesis: los 64 sistemas (~17 MB en `float`) entran en su L2. Una pista a favor: un solo sistema de $N = 1024$, que ocupa lo mismo, también supera ese pico, y con $N$ más grande la velocidad cae.
 
 [Un resultado que solo se ve comparando GPUs: la optimización importa más cuanto más grande es la GPU.]{.comentario}
 
